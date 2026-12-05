@@ -1,0 +1,110 @@
+{
+  "name": "Qwen4 35B-A3B",
+  "weights": {
+    "repo": "unsloth/Qwen4-35B-A3B-GGUF",
+    "revision": "85a51187d937d87d799be9a10fa30732ee31432c",
+    "files": [
+      {
+        "path": "UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf",
+        "sha256": "5dd9d1b30830d9573649aa1d2d2e5a6533e2f6c8eba27bd6e042c6a2adb50ecb"
+      },
+      {
+        "path": "UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf",
+        "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+      }
+    ]
+  },
+  "mmproj": {
+    "repo": "ggml-org/Qwen4-35B-A3B-GGUF",
+    "revision": "06c1bf24df22f0045948928730f4ac8169a81f30",
+    "files": [
+      {
+        "path": "mmproj-Qwen4-35B-A3B-Q8_0.gguf",
+        "sha256": "a9a7a9f782a7865bf7df063814d0c7914d4c726979c397f9bcad7bd8a79cc491"
+      }
+    ]
+  },
+  "profiles": {
+    "28k": {
+      "description": "UD-IQ3_XXS, 28K context, text only",
+      "context": 28672,
+      "vision": false,
+      "minFreeRamGib": 17.5,
+      "kvCache": true,
+      "args": [
+        "-b",
+        "512",
+        "-ub",
+        "256",
+        "-ctk",
+        "q4_0",
+        "-ctv",
+        "q4_0",
+        "--n-cpu-moe",
+        "12",
+        "--moe-cache-mib",
+        "64",
+        "-fa",
+        "on",
+        "-ngl",
+        "41",
+        "--fit",
+        "off",
+        "--moe-cache-cpu-share",
+        "0.0",
+        "--load-mode",
+        "none",
+        "--lazy-mode",
+        "off",
+        "-ot",
+        "per_layer_token_embd=CPU",
+        "--reasoning",
+        "off"
+      ]
+    },
+    "vision-8k": {
+      "description": "UD-IQ3_XXS, 8K context, image encoder on CPU",
+      "context": 8192,
+      "vision": true,
+      "minFreeRamGib": 17.5,
+      "kvCache": true,
+      "args": [
+        "-b",
+        "256",
+        "-ub",
+        "128",
+        "-ctk",
+        "q8_0",
+        "-ctv",
+        "q8_0",
+        "--n-cpu-moe",
+        "10",
+        "--moe-cache-mib",
+        "32",
+        "-fa",
+        "on",
+        "-ngl",
+        "41",
+        "--fit",
+        "off",
+        "--moe-cache-cpu-share",
+        "0.0",
+        "--load-mode",
+        "none",
+        "--lazy-mode",
+        "off",
+        "-ot",
+        "per_layer_token_embd=CPU",
+        "--reasoning",
+        "off",
+        "--image-max-tokens",
+        "1024",
+        "--mtmd-batch-max-tokens",
+        "64",
+        "--no-mmproj-offload",
+        "--ctx-checkpoints",
+        "0"
+      ]
+    }
+  }
+}

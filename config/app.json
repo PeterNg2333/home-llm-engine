@@ -1,0 +1,59 @@
+{
+  "paths": {
+    "data": "data"
+  },
+  "runtime": {
+    "tag": "b13004",
+    "server": "llama-server.exe",
+    "assets": [
+      {
+        "name": "cudart-llama-bin-win-cuda-13.5-x64.zip",
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13004/cudart-llama-bin-win-cuda-13.5-x64.zip",
+        "sha256": "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba"
+      },
+      {
+        "name": "llama-b13004-bin-win-cuda-13.5-x64.zip",
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13004/llama-b13004-bin-win-cuda-13.5-x64.zip",
+        "sha256": "1a7417911aab7ae5aa110b593e2e25aeac8422cb727806aa4d2513459944763c"
+      }
+    ]
+  },
+  "engine": {
+    "defaultProfile": "qwen4-35b-a3b/28k",
+    "autoStart": false,
+    "port": 8088,
+    "threads": 8,
+    "loadTimeoutSeconds": 240,
+    "loadRetries": 2,
+    "maxRestarts": 3,
+    "stopGraceSeconds": 60
+  },
+  "gateway": {
+    "port": 8089,
+    "maxQueue": 8,
+    "queueTimeoutSeconds": 600,
+    "maxBodyMib": 20
+  },
+  "admin": {
+    "port": 8090
+  },
+  "kvCache": {
+    "enabled": true,
+    "maxGib": 8
+  },
+  "tunnel": {
+    "mode": "named",
+    "hostname": "",
+    "binary": {
+      "name": "cloudflared.exe",
+      "url": "https://github.com/cloudflare/cloudflared/releases/download/2026.12.0/cloudflared-windows-amd64.exe",
+      "sha256": "d0e5ea55d46d0d28e5b55029f5a960b08751594634eb75e43652aeeb0082bcba"
+    }
+  },
+  "download": {
+    "parallelFiles": 4
+  },
+  "logs": {
+    "keep": 10
+  }
+}

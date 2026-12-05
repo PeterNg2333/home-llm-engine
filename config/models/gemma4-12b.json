@@ -1,0 +1,90 @@
+{
+  "name": "Gemma 4 12B",
+  "weights": {
+    "repo": "unsloth/gemma-4-12B-it-GGUF",
+    "revision": "fc034cfff751157913579611efad8462ac1be606",
+    "files": [
+      {
+        "path": "gemma-4-12b-it-Q6_K.gguf",
+        "sha256": "6f394336500bb5409bd68c31aa9d75097b5e6104f6cf30c82a09a7b64df41faf"
+      }
+    ]
+  },
+  "mmproj": {
+    "repo": "unsloth/gemma-4-12B-it-GGUF",
+    "revision": "fc034cfff751157913579611efad8462ac1be606",
+    "files": [
+      {
+        "path": "mmproj-F16.gguf",
+        "sha256": "91f086971e56d7a7d8d39e271873fccdb49541bd259d6e02c401a4f1cb7a219e"
+      }
+    ]
+  },
+  "profiles": {
+    "vision-16k": {
+      "description": "Q6_K, 16K context, vision on GPU",
+      "context": 16384,
+      "vision": true,
+      "minFreeRamGib": 12,
+      "kvCache": true,
+      "args": [
+        "-b",
+        "512",
+        "-ub",
+        "512",
+        "-fa",
+        "on",
+        "-ctk",
+        "q8_0",
+        "-ctv",
+        "q8_0",
+        "-ngl",
+        "99",
+        "--fit",
+        "off",
+        "--jinja",
+        "--reasoning",
+        "off",
+        "--image-max-tokens",
+        "512",
+        "--mtmd-batch-max-tokens",
+        "64",
+        "--ctx-checkpoints",
+        "0",
+        "--swa-full"
+      ]
+    },
+    "vision-32k": {
+      "description": "Q6_K, 32K context, vision on GPU, no disk KV cache",
+      "context": 32768,
+      "vision": true,
+      "minFreeRamGib": 12,
+      "kvCache": false,
+      "args": [
+        "-b",
+        "512",
+        "-ub",
+        "512",
+        "-fa",
+        "on",
+        "-ctk",
+        "q8_0",
+        "-ctv",
+        "q8_0",
+        "-ngl",
+        "99",
+        "--fit",
+        "off",
+        "--jinja",
+        "--reasoning",
+        "off",
+        "--image-max-tokens",
+        "512",
+        "--mtmd-batch-max-tokens",
+        "64",
+        "--ctx-checkpoints",
+        "0"
+      ]
+    }
+  }
+}

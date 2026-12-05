@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/HomeLlm.App/HomeLlm.App.csproj" />
+    <Project Path="src/HomeLlm.Cli/HomeLlm.Cli.csproj" />
+    <Project Path="src/HomeLlm.Core/HomeLlm.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/HomeLlm.Core.Tests/HomeLlm.Core.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,69 @@
+{
+  "name": "Gemma 4 26B-A4B",
+  "weights": {
+    "repo": "unsloth/gemma-4-26B-A4B-it-GGUF",
+    "revision": "c099eb48e663fd284577b04978a94ffccb261841",
+    "files": [
+      {
+        "path": "gemma-4-26B-A4B-it-UD-IQ4_XS.gguf",
+        "sha256": "babd1e389d386352f71600765d37390f7dc993fbfad6725caccf996ffe34aecf"
+      }
+    ]
+  },
+  "mmproj": {
+    "repo": "unsloth/gemma-4-26B-A4B-it-GGUF",
+    "revision": "c099eb48e663fd284577b04978a94ffccb261841",
+    "files": [
+      {
+        "path": "mmproj-F16.gguf",
+        "sha256": "418a6d8723067cd712235facbbc5cba6c8fbbd413fc1292d2aace5a027d5a42f"
+      }
+    ]
+  },
+  "profiles": {
+    "vision-8k": {
+      "description": "UD-IQ4_XS, 8K context, image encoder on CPU",
+      "context": 8192,
+      "vision": true,
+      "minFreeRamGib": 6,
+      "kvCache": true,
+      "args": [
+        "-b",
+        "512",
+        "-ub",
+        "512",
+        "-fa",
+        "on",
+        "-ctk",
+        "q8_0",
+        "-ctv",
+        "q8_0",
+        "-ngl",
+        "99",
+        "--fit",
+        "off",
+        "--jinja",
+        "--reasoning",
+        "off",
+        "--image-max-tokens",
+        "512",
+        "--mtmd-batch-max-tokens",
+        "64",
+        "--ctx-checkpoints",
+        "0",
+        "--n-cpu-moe",
+        "4",
+        "--moe-cache-mib",
+        "32",
+        "--moe-cache-cpu-share",
+        "0.0",
+        "--load-mode",
+        "none",
+        "--lazy-mode",
+        "off",
+        "--no-mmproj-offload",
+        "--swa-full"
+      ]
+    }
+  }
+}

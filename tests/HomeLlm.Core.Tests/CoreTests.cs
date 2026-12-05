@@ -1,0 +1,172 @@
+using System.IO.Compression;
+using System.Net;
+using System.Security.Cryptography;
+using HomeLlm.Core.Download;
+using HomeLlm.Core.Engine;
+using HomeLlm.Core.Gateway;
+using HomeLlm.Core.KvCache;
+
+namespace HomeLlm.Core.Tests;
+
+public sealed class ConfigTests
+{
+    [Fact]
+    public void EveryProfileResolvesToPinnedFiles()
+    {
+        using var temp = new TempDirectory();
+        var config = TestConfig.Create(temp.Path);
+        Assert.NotEmpty(config.Profiles);
+        Assert.Equal(config.App.Engine.DefaultProfile, config.Profile(config.App.Engine.DefaultProfile).Reference);
+        foreach (var profile in config.Profiles)
+        {
+            Assert.All(config.Files(profile), f => Assert.Matches("^[0-9a-f]{64}$", f.File.Sha256));
+            Assert.All(config.Files(profile), f => Assert.Matches("^[0-9a-f]{40}$", f.Set.Revision));
+        }
+    }
+
+    [Fact]
+    public void UnknownProfileListsTheAvailableOnes()
+    {
+        using var temp = new TempDirectory();
+        var error = Assert.Throws<ArgumentException>(() => TestConfig.Create(temp.Path).Profile("nope/1k"));
+        Assert.Contains("qwen4-35b-a3b/28k", error.Message);
+    }
+
+    [Fact]
+    public void ScopeChangesWithContext()
+    {
+        using var temp = new TempDirectory();
+        var config = TestConfig.Create(temp.Path);
+        var profile = config.Profile("qwen4-35b-a3b/28k");
+        var smaller = profile with { Spec = profile.Spec with { Context = 8192 } };
+        Assert.NotEqual(EngineHost.Scope(config, profile), EngineHost.Scope(config, smaller));
+    }
+
+    [Fact]
+    public void CommandAddsVisionAndKvOnlyWhenAsked()
+    {
+        using var temp = new TempDirectory();
+        var config = TestConfig.Create(temp.Path);
+        var (_, text) = EngineHost.Command(config, config.Profile("qwen4-35b-a3b/28k"), null);
+        var (_, vision) = EngineHost.Command(config, config.Profile("qwen4-35b-a3b/vision-8k"), "kv");
+        Assert.DoesNotContain("--mmproj", text);
+        Assert.DoesNotContain("--slot-save-path", text);
+        Assert.Contains("--mmproj", vision);
+        Assert.Equal("kv", vision[vision.IndexOf("--slot-save-path") + 1]);
+        Assert.Equal("127.0.0.1", text[text.IndexOf("--host") + 1]);
+    }
+
+    [Fact]
+    public void SecretIsCreatedOnceAndReused()
+    {
+        using var temp = new TempDirectory();
+        var config = TestConfig.Create(temp.Path);
+        Assert.Equal(config.Secret("api_key"), config.Secret("api_key"));
+        Assert.NotEqual(config.Secret("api_key"), config.Secret("admin_token"));
+    }
+
+    [Fact]
+    public void SingleCallBuildsThinkingAndImages()
+    {
+        var payload = HomeLlmService.SingleCall(new System.Text.Json.Nodes.JsonObject
+        {
+            ["prompt"] = "describe",
+            ["thinking"] = "high",
+            ["images"] = new System.Text.Json.Nodes.JsonArray("data:image/png;base64,AAAA"),
+        });
+        Assert.Equal("high", payload["reasoning_effort"]!.GetValue<string>());
+        Assert.True(payload["chat_template_kwargs"]!["enable_thinking"]!.GetValue<bool>());
+        Assert.Equal(2, payload["messages"]![0]!["content"]!.AsArray().Count);
+    }
+}
+
+public sealed class KvStoreTests
+{
+    [Fact]
+    public void EvictsLeastRecentlyUsedAcrossScopes()
+    {
+        using var temp = new TempDirectory();
+        var old = new KvStore(temp.Path, 250 / (double)(1L << 30), "old");
+        var current = new KvStore(temp.Path, 250 / (double)(1L << 30), "current");
+        var entries = new[] { (old, "a"), (current, "b"), (current, "c") };
+        for (var age = 0; age < entries.Length; age++)
+        {
+            var (store, session) = entries[age];
+            var path = Path.Combine(store.SessionDirectory, KvStore.FileName(session));
+            File.WriteAllBytes(path, new byte[100]);
+            File.SetLastWriteTimeUtc(path, new DateTime(2026, 1, 1).AddMinutes(age));
+        }
+        current.Evict();
+        Assert.Equal((false, true, true), (old.Has("a"), current.Has("b"), current.Has("c")));
+        Assert.Equal(2, current.Summary().Sessions);
+    }
+}
+
+public sealed class DownloadTests
+{
+    static readonly byte[] Data = "home-llm-engine test payload"u8.ToArray();
+    static readonly string Sha = Convert.ToHexStringLower(SHA256.HashData(Data));
+
+    sealed class RangeServer : HttpMessageHandler
+    {
+        public List<long?> Offsets { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var from = request.Headers.Range?.Ranges.First().From;
+            Offsets.Add(from);
+            var start = (int)(from ?? 0);
+            return Task.FromResult(new HttpResponseMessage(from is > 0 ? HttpStatusCode.PartialContent : HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(Data[start..]),
+            });
+        }
+    }
+
+    [Fact]
+    public async Task ResumesAPartialFileAndVerifiesIt()
+    {
+        using var temp = new TempDirectory();
+        var target = Path.Combine(temp.Path, "model.gguf");
+        File.WriteAllBytes(target + ".part", Data[..5]);
+        var server = new RangeServer();
+        var downloader = new Downloader(new HttpClient(server));
+        await downloader.FetchAsync("http://test/model.gguf", target, Sha, CancellationToken.None);
+        await downloader.FetchAsync("http://test/model.gguf", target, Sha, CancellationToken.None);
+        Assert.Equal(Data, File.ReadAllBytes(target));
+        Assert.Equal([5L], server.Offsets);
+    }
+
+    [Fact]
+    public async Task BadChecksumRemovesThePartialFile()
+    {
+        using var temp = new TempDirectory();
+        var target = Path.Combine(temp.Path, "model.gguf");
+        var downloader = new Downloader(new HttpClient(new RangeServer()));
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            downloader.FetchAsync("http://test/model.gguf", target, new string('0', 64), CancellationToken.None));
+        Assert.Empty(Directory.GetFiles(temp.Path));
+    }
+
+    [Fact]
+    public void ArchiveCannotEscapeTheDestination()
+    {
+        using var temp = new TempDirectory();
+        var archive = Path.Combine(temp.Path, "bad.zip");
+        using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+        {
+            zip.CreateEntry("../escape.txt");
+        }
+        Assert.Throws<InvalidDataException>(() => Archive.Extract(archive, Path.Combine(temp.Path, "dest")));
+        Assert.False(File.Exists(Path.Combine(temp.Path, "escape.txt")));
+    }
+
+    [Fact]
+    public void HuggingFaceUrlEscapesEachSegment()
+    {
+        var url = DownloadPipeline.HuggingFaceUrl(
+            new Config.FileSet { Repo = "org/repo", Revision = "abc" },
+            new Config.ModelFile { Path = "dir/a b.gguf" });
+        Assert.Equal("https://huggingface.co/org/repo/resolve/abc/dir/a%20b.gguf", url);
+    }
+}
