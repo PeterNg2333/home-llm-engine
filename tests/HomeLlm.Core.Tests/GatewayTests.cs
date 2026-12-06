@@ -186,6 +186,19 @@ public sealed class GatewayTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ContextOverflowUsesTheOpenAiErrorShape()
+    {
+        llama.ChatStatus = 400;
+        llama.ChatError = "{\"error\":{\"code\":400,\"message\":\"request (32024 tokens) exceeds the available context size (28672 tokens), try increasing it\",\"type\":\"exceed_context_size_error\",\"n_prompt_tokens\":32024,\"n_ctx\":28672}}";
+        using var response = await PostAsync("/v1/chat/completions", new JsonObject { ["messages"] = new JsonArray() });
+        var error = JsonNode.Parse(await response.Content.ReadAsStringAsync())!["error"]!;
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("context_length_exceeded", error["code"]!.GetValue<string>());
+        Assert.Equal("invalid_request_error", error["type"]!.GetValue<string>());
+        Assert.StartsWith("This model's maximum context length is 28672 tokens. However, your messages resulted in 32024 tokens.", error["message"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task FastErrorKeepsItsStatusCode()
     {
         llama.ChatStatus = 500;

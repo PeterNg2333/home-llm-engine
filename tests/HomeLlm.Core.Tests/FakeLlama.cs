@@ -22,6 +22,7 @@ sealed class FakeLlama : IAsyncDisposable
     public string? SaveDirectory { get; set; }
     public TimeSpan ChatDelay { get; set; }
     public int ChatStatus { get; set; } = 200;
+    public string ChatError { get; set; } = "model exploded";
     public string ChatResponse { get; set; } = "{\"choices\":[{\"message\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}],\"usage\":{}}";
     public string StreamResponse { get; set; } = "data: {\"a\":1}\n\ndata: [DONE]\n\n";
     public Uri Url { get; private set; } = new("http://127.0.0.1");
@@ -59,7 +60,7 @@ sealed class FakeLlama : IAsyncDisposable
         {
             await Task.Delay(ChatDelay);
             context.Response.StatusCode = ChatStatus;
-            await context.Response.WriteAsync("model exploded");
+            await context.Response.WriteAsync(ChatError);
         }
         else if (body?["stream"]?.GetValue<bool>() == true)
         {

@@ -30,6 +30,7 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
         "frequency_penalty",
         "presence_penalty",
         "reasoning_effort",
+        "reasoning",
     ];
 
     public async Task RouteAsync(HttpContext context)
@@ -345,7 +346,7 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
             {
                 record.WaitMs = Math.Round(slot.Waited.TotalMilliseconds);
                 record.Cache = slot.Cache;
-                ApplyReasoning(body, Efforts(slot.Profile));
+                ApplyReasoning(body, slot.Profile);
                 using var upstream = await slot.Client.SendAsync(HttpMethod.Post, "/v1/chat/completions", body, slot.Token);
                 var text = await upstream.Content.ReadAsStringAsync(slot.Token);
                 var parsed = Parse(text);
@@ -363,7 +364,7 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
         {
             record.WaitMs = Math.Round(slot.Waited.TotalMilliseconds);
             record.Cache = slot.Cache;
-            ApplyReasoning(body, Efforts(slot.Profile));
+            ApplyReasoning(body, slot.Profile);
             using var upstream = await slot.Client.SendAsync(HttpMethod.Post, "/v1/chat/completions", body, slot.Token, stream: true);
             context.Response.StatusCode = 200;
             context.Response.ContentType = "text/event-stream";
@@ -429,7 +430,7 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
         {
             record.WaitMs = Math.Round(slot.Waited.TotalMilliseconds);
             record.Cache = slot.Cache;
-            ApplyReasoning(payload, Efforts(slot.Profile));
+            ApplyReasoning(payload, slot.Profile);
             var result = await slot.Client.JsonAsync(HttpMethod.Post, "/v1/chat/completions", payload, slot.Token);
             var cost = RecordUsage(record, slot.Profile, "call", result?["usage"], result?["timings"], result);
             var choice = result?["choices"]?[0];
@@ -678,12 +679,24 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
             ? value
             : null;
 
-    IReadOnlyDictionary<string, string> Efforts(string? profile) =>
-        profile?.Split('/')[0] is { } id && config.Models.TryGetValue(id, out var model) ? model.ReasoningEfforts : [];
-
-    internal static void ApplyReasoning(JsonObject body, IReadOnlyDictionary<string, string> efforts)
+    void ApplyReasoning(JsonObject body, string? profile)
     {
-        if (Text(body, "reasoning_effort") is not { } effort)
+        if (profile?.Split('/', 2) is [var id, var name] && config.Models.TryGetValue(id, out var model))
+        {
+            ApplyReasoning(body, model.ReasoningEfforts, model.Profiles.TryGetValue(name, out var spec) ? spec.Context : 0);
+        }
+        else
+        {
+            ApplyReasoning(body, new Dictionary<string, string>(), 0);
+        }
+    }
+
+    internal static void ApplyReasoning(JsonObject body, IReadOnlyDictionary<string, string> efforts, int context)
+    {
+        var effort = Text(body, "reasoning_effort") ?? RequestedReasoning(body);
+        var requestedBudget = body["reasoning"] is JsonObject reasoning ? Integer(reasoning, "max_tokens") : null;
+        body.Remove("reasoning");
+        if (effort is null)
         {
             return;
         }
@@ -705,7 +718,30 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
         {
             body.Remove("reasoning_effort");
         }
+        if (thinking && !body.ContainsKey("thinking_budget_tokens") && (requestedBudget ?? DefaultBudget(body, context)) is { } budget)
+        {
+            body["thinking_budget_tokens"] = budget;
+        }
     }
+
+    static long? DefaultBudget(JsonObject body, int context)
+    {
+        var limits = new[] { context > 0 ? context / 2 : (long?)null, Integer(body, "max_tokens") * 3 / 4, Integer(body, "max_completion_tokens") * 3 / 4 }
+            .OfType<long>()
+            .Where(limit => limit > 0)
+            .ToList();
+        return limits.Count > 0 ? limits.Min() : null;
+    }
+
+    static long? Integer(JsonObject body, string key) =>
+        body[key] is JsonValue value && value.TryGetValue<long>(out var number) ? number : null;
+
+    static string? RequestedReasoning(JsonObject body) =>
+        body["reasoning"] is not JsonObject reasoning
+            ? null
+            : reasoning["enabled"]?.GetValueKind() == JsonValueKind.False
+                ? "none"
+                : Text(reasoning, "effort") ?? "medium";
 
     static void Prepare(JsonObject body)
     {

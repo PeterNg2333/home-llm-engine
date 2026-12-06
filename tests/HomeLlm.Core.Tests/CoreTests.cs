@@ -87,16 +87,41 @@ public sealed class ConfigTests
     public void ReasoningEffortTurnsThinkingOnAndMapsToTemplateLevels(string effort, bool thinking, string? sent)
     {
         var body = new System.Text.Json.Nodes.JsonObject { ["reasoning_effort"] = effort };
-        GatewayEndpoints.ApplyReasoning(body, new Dictionary<string, string> { ["low"] = "low", ["high"] = "xhigh" });
+        GatewayEndpoints.ApplyReasoning(body, new Dictionary<string, string> { ["low"] = "low", ["high"] = "xhigh" }, 28672);
         Assert.Equal(thinking, body["chat_template_kwargs"]!["enable_thinking"]!.GetValue<bool>());
         Assert.Equal(sent, body["reasoning_effort"]?.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("{\"effort\":\"high\"}", true, "xhigh")]
+    [InlineData("{\"enabled\":true}", true, null)]
+    [InlineData("{\"enabled\":false}", false, null)]
+    public void OpenRouterReasoningObjectIsTranslated(string reasoning, bool thinking, string? sent)
+    {
+        var body = new System.Text.Json.Nodes.JsonObject { ["reasoning"] = System.Text.Json.Nodes.JsonNode.Parse(reasoning) };
+        GatewayEndpoints.ApplyReasoning(body, new Dictionary<string, string> { ["low"] = "low", ["high"] = "xhigh" }, 28672);
+        Assert.Equal(thinking, body["chat_template_kwargs"]!["enable_thinking"]!.GetValue<bool>());
+        Assert.Equal(sent, body["reasoning_effort"]?.GetValue<string>());
+        Assert.False(body.ContainsKey("reasoning"));
+    }
+
+    [Theory]
+    [InlineData("{\"reasoning_effort\":\"high\"}", 14336)]
+    [InlineData("{\"reasoning_effort\":\"high\",\"max_tokens\":4000}", 3000)]
+    [InlineData("{\"reasoning\":{\"effort\":\"high\",\"max_tokens\":500},\"max_tokens\":4000}", 500)]
+    [InlineData("{\"reasoning_effort\":\"high\",\"thinking_budget_tokens\":99}", 99)]
+    public void ThinkingBudgetLeavesRoomForTheAnswer(string request, int budget)
+    {
+        var body = System.Text.Json.Nodes.JsonNode.Parse(request)!.AsObject();
+        GatewayEndpoints.ApplyReasoning(body, new Dictionary<string, string> { ["high"] = "xhigh" }, 28672);
+        Assert.Equal(budget, body["thinking_budget_tokens"]!.GetValue<long>());
     }
 
     [Fact]
     public void RequestWithoutReasoningEffortIsLeftAlone()
     {
         var body = new System.Text.Json.Nodes.JsonObject { ["messages"] = new System.Text.Json.Nodes.JsonArray() };
-        GatewayEndpoints.ApplyReasoning(body, new Dictionary<string, string> { ["low"] = "low" });
+        GatewayEndpoints.ApplyReasoning(body, new Dictionary<string, string> { ["low"] = "low" }, 28672);
         Assert.False(body.ContainsKey("chat_template_kwargs"));
     }
 }
