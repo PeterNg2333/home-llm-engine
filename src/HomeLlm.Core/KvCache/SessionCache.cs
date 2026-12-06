@@ -9,6 +9,8 @@ public sealed class SessionCache(KvStore store, Action<string, JsonObject> recor
 
     public KvStore Store => store;
 
+    public string? InSlotId => inSlot is null ? null : $"{Path.GetFileName(store.SessionDirectory)}/{KvStore.FileName(inSlot)}";
+
     public void Forget() => inSlot = null;
 
     public async Task<string?> RestoreAsync(LlamaClient client, string? session, CancellationToken ct)

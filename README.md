@@ -9,11 +9,12 @@ Run a local LLM on one Windows PC and call it from your own apps and devices.
 - **Disk KV cache**: each session's prompt state is saved to disk under a size cap and survives
   engine restarts.
 - **Cloudflare Tunnel**: optional, and only ever points at the authenticated gateway.
-- **Tray app**: WinForms panel to load models, watch RAM and VRAM, manage the KV cache and Tailscale serve.
+- **Tray app**: a WebView2 panel with tabs for Model (manage profiles, chat), Dashboard (live tokens in and out, recent
+  requests), Resources (RAM, VRAM, GPU, KV cache sessions, today's usage), Connection (Tailscale, API key) and Settings.
 
 ## Requirements
 
-Windows x64, an NVIDIA GPU (CUDA 13.5 runtime), .NET 10 SDK. The profiles were tuned on an
+Windows x64, an NVIDIA GPU (CUDA 13.5 runtime), .NET 10 SDK, Microsoft Edge WebView2 Runtime (included in Windows 11). The profiles were tuned on an
 RTX 5070 Ti 16 GB with 32 GiB RAM.
 
 ## Layout
@@ -33,7 +34,8 @@ src/
     Records/               SQLite records, sampler
     Processes/             child processes, job object, RAM and VRAM
     Tunnel/                cloudflared
-  HomeLlm.App/             tray app and panel (HomeLlm.exe)
+  HomeLlm.App/             tray app and WebView2 host (HomeLlm.exe)
+    ui/                    panel HTML, CSS and JS, embedded in the exe
 tests/
   HomeLlm.Core.Tests/
   FakeLlamaServer/         stand-in llama-server for lifecycle tests
@@ -78,7 +80,7 @@ unchanged.
 ## API
 
 The gateway listens on `http://127.0.0.1:8089`. Every request needs
-`Authorization: Bearer <key>`; get the key with **Copy API key** in the panel.
+`Authorization: Bearer <key>`; get the key from **Connection** in the panel.
 
 | Endpoint | Use |
 |---|---|

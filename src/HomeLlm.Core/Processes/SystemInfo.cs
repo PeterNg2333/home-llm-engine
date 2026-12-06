@@ -7,7 +7,7 @@ namespace HomeLlm.Core.Processes;
 
 public sealed record RamInfo(double UsedGib, double TotalGib, double AvailableGib);
 
-public sealed record GpuInfo(double UsedGib, double TotalGib);
+public sealed record GpuInfo(double UsedGib, double TotalGib, double? Utilization = null, double? TemperatureC = null, double? PowerW = null, string? Name = null);
 
 public static class SystemInfo
 {
@@ -44,7 +44,7 @@ public static class SystemInfo
     {
         try
         {
-            using var process = Process.Start(new ProcessStartInfo("nvidia-smi", "--query-gpu=memory.used,memory.total --format=csv,noheader,nounits")
+            using var process = Process.Start(new ProcessStartInfo("nvidia-smi", "--query-gpu=memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw,name --format=csv,noheader,nounits")
             {
                 RedirectStandardOutput = true,
                 UseShellExecute = false,
@@ -60,14 +60,28 @@ public static class SystemInfo
                 process.Kill();
                 return null;
             }
-            var values = output.Split('\n')[0].Split(',').Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray();
-            return new GpuInfo(Math.Round(values[0] / 1024, 2), Math.Round(values[1] / 1024, 2));
+            return ParseGpu(output);
         }
         catch (Exception error) when (error is Win32Exception or FormatException or IndexOutOfRangeException)
         {
             return null;
         }
     }
+
+    internal static GpuInfo ParseGpu(string output)
+    {
+        var values = output.Split('\n')[0].Split(',').Select(v => v.Trim()).ToArray();
+        return new GpuInfo(
+            Math.Round(double.Parse(values[0], CultureInfo.InvariantCulture) / 1024, 2),
+            Math.Round(double.Parse(values[1], CultureInfo.InvariantCulture) / 1024, 2),
+            Optional(values, 2),
+            Optional(values, 3),
+            Optional(values, 4),
+            values.Length > 5 && values[5].Length > 0 ? values[5] : null);
+    }
+
+    static double? Optional(string[] values, int index) =>
+        index < values.Length && double.TryParse(values[index], NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : null;
 
     [StructLayout(LayoutKind.Sequential)]
     struct MemoryStatus

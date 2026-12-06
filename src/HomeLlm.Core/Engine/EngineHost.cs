@@ -205,6 +205,20 @@ public sealed class EngineHost : IDisposable
         Record("kvClear", new JsonObject());
     }
 
+    public IReadOnlyList<KvEntry> KvEntries() => KvStore.Entries(config.KvCacheDir);
+
+    public string? KvInSlot => sessions?.InSlotId;
+
+    public void DropKv(string id)
+    {
+        KvStore.Delete(config.KvCacheDir, id);
+        if (id == KvInSlot)
+        {
+            sessions?.Forget();
+        }
+        Record("kvDrop", new JsonObject());
+    }
+
     public void Dispose() => process.Dispose();
 
     public static string Scope(HomeConfig config, ProfileRef profile)

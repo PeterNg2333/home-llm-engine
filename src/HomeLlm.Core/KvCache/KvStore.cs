@@ -5,6 +5,8 @@ namespace HomeLlm.Core.KvCache;
 
 public sealed record KvSummary(string Directory, int Sessions, double UsedGib, double MaxGib);
 
+public sealed record KvEntry(string Id, string Scope, long Bytes, DateTime LastUsedUtc);
+
 public sealed class KvStore
 {
     public KvStore(string root, double maxGib, string scope)
@@ -52,6 +54,24 @@ public sealed class KvStore
     {
         var files = Files(root).ToList();
         return new KvSummary(root, files.Count, Math.Round(files.Sum(f => f.Length) / (double)(1L << 30), 3), maxGib);
+    }
+
+    public static IReadOnlyList<KvEntry> Entries(string root) =>
+        Files(root)
+            .OrderByDescending(f => f.LastWriteTimeUtc)
+            .Select(f => new KvEntry($"{f.Directory!.Name}/{f.Name}", f.Directory.Name, f.Length, f.LastWriteTimeUtc))
+            .ToList();
+
+    public static void Delete(string root, string id)
+    {
+        var parts = id.Split('/');
+        if (parts.Length != 2
+            || parts.Any(p => p.Length == 0 || p is "." or ".." || p.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            || Path.GetExtension(parts[1]) != ".bin")
+        {
+            throw new ArgumentException("Unknown KV cache entry");
+        }
+        File.Delete(Path.Combine(root, parts[0], parts[1]));
     }
 
     public static void ClearAll(string root)

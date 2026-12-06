@@ -4,7 +4,7 @@ Updated 2026-12-06.
 
 ## State
 
-- .NET 10 solution `HomeLlm.slnx`: `HomeLlm.Core`, `HomeLlm.App` (WinForms tray app, published as one file `dist/HomeLlm.exe`), tests and a fake `llama-server`. Re-launching `HomeLlm.exe` wakes and focuses the existing panel (auto-restarting if the old instance does not respond); `--restart` and the tray **Restart** menu item force a clean restart.
+- .NET 10 solution `HomeLlm.slnx`: `HomeLlm.Core`, `HomeLlm.App` (WinForms tray app hosting a WebView2 panel, published as one file `dist/HomeLlm.exe`), tests and a fake `llama-server`. Re-launching `HomeLlm.exe` wakes and focuses the existing panel (auto-restarting if the old instance does not respond); `--restart` and the tray **Restart** menu item force a clean restart.
 - The engine is llama.cpp `llama-server` (C++/CUDA) run as a child process; there is no Python.
 - Records (requests, samples, engine events) go to SQLite at `data/homellm.db` when `records.enabled` is `true` (off by default in `config/app.json`); open it with any SQLite tool.
 - Token and relative cloud cost counters are always recorded to SQLite at `data/usage.db` (independent of `records.enabled`) and served via `GET /v1/usage` and `GET /v1/key`. Supported models/profiles with OpenAI + OpenRouter metadata and cloud reference pricing (`config/models/*.json`) are served via `GET /v1/models` and `GET /v1/models/{id}` even while the engine is stopped.
@@ -12,6 +12,15 @@ Updated 2026-12-06.
 - No LICENSE, on purpose: contributions are not accepted.
 - The command line (`homellm.exe`, with `report` and `soak`) was removed on 2026-12-06; the owner only wants the app.
 - Source code has no comments by choice; explanations live in the README and this file.
+
+## Panel
+
+- `PanelForm` hosts WebView2. The UI lives in `src/HomeLlm.App/ui/` (plain HTML, CSS, JS, no build step) and is embedded in the exe, served from `https://homellm.ui/`. Navigation away from that origin is blocked.
+- The page and C# talk only through WebView2 web messages: the page sends `{cmd: ...}`; `TrayContext` refreshes every second and `PanelForm` posts a `status` snapshot built by `UiSnapshot` (only while the window is visible). No HTTP port is involved.
+- Chat in the panel goes through the normal gateway (`ChatProxy`, streaming), so it shows up on the Dashboard and in usage like any client. Each chat has its own `session_id`, so follow-ups use the KV cache.
+- Live tokens per second come from `TrafficMeter` (in memory, last 15 minutes): streamed tokens count as they arrive; prompt tokens and non-streamed output are spread over their measured time when a request finishes.
+- Settings write to `config/local.json` (comments in that file are not kept). KV cache, queue and records changes need a restart.
+- WebView2 profile data is in `data/webview2`. DevTools are on only when a debugger is attached.
 
 ## Remote access: Tailscale
 

@@ -9,7 +9,7 @@ sealed class TrayContext : ApplicationContext
     readonly HomeLlmService service;
     readonly NotifyIcon tray;
     readonly PanelForm panel;
-    readonly System.Windows.Forms.Timer timer = new() { Interval = 2000 };
+    readonly System.Windows.Forms.Timer timer = new() { Interval = 1000 };
     readonly EventWaitHandle showEvent;
     readonly EventWaitHandle shownEvent;
     readonly RegisteredWaitHandle showRegistration;
@@ -20,7 +20,7 @@ sealed class TrayContext : ApplicationContext
     public TrayContext(HomeLlmService service, bool showPanel, string showEventName, string shownEventName)
     {
         this.service = service;
-        panel = new PanelForm(service, ExitAsync);
+        panel = new PanelForm(service, ExitAsync, RestartApp);
         tray = new NotifyIcon
         {
             Icon = StateIcon.For(EngineState.Stopped),

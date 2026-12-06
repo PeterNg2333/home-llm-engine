@@ -12,7 +12,7 @@ using Microsoft.AspNetCore.Http.Features;
 
 namespace HomeLlm.Core.Gateway;
 
-sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore records, UsageStore usage, TimeSpan keepAlive)
+sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore records, UsageStore usage, TrafficMeter traffic, TimeSpan keepAlive)
 {
     static readonly string[] SupportedParameters =
     [
@@ -385,6 +385,10 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
                 else if (line.StartsWith("data: {", StringComparison.Ordinal))
                 {
                     record.FirstChunkMs ??= Math.Round(Stopwatch.GetElapsedTime(began).TotalMilliseconds);
+                    if (line.Contains("\"delta\"", StringComparison.Ordinal))
+                    {
+                        traffic.Generated();
+                    }
                     if (line.Contains("\"usage\"", StringComparison.Ordinal))
                     {
                         usageLine = line;
@@ -601,6 +605,7 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
         {
             record.TotalMs = Math.Round(Stopwatch.GetElapsedTime(began).TotalMilliseconds);
             records.Request(record);
+            traffic.Complete(record);
         }
     }
 

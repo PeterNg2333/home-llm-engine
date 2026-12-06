@@ -1,125 +1,66 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using HomeLlm.Core.Download;
 using HomeLlm.Core.Engine;
 using HomeLlm.Core.Gateway;
-using Microsoft.Win32;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
 
 namespace HomeLlm.App;
 
 sealed class PanelForm : Form
 {
-    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string Origin = "https://homellm.ui";
+    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+    };
+    static readonly Color Background = Color.FromArgb(0, 30, 43);
     readonly HomeLlmService service;
     readonly Func<Task> exit;
-    readonly ComboBox profiles = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
-    readonly Button load = NewButton("Load");
-    readonly Button unload = NewButton("Unload");
-    readonly Button download = NewButton("Download");
-    readonly Label engineState = NewLabel(bold: true);
-    readonly Label engineDetail = NewLabel();
-    readonly ProgressBar ram = NewBar();
-    readonly ProgressBar vram = NewBar();
-    readonly Label ramText = NewLabel();
-    readonly Label vramText = NewLabel();
-    readonly Label engineRam = NewLabel();
-    readonly Label kvText = NewLabel();
-    readonly Button kvClear = NewButton("Clear");
-    readonly Label tailscaleText = NewLabel();
-    readonly Button tailscaleToggle = NewButton("Start serve");
-    readonly Button tailscaleCopy = NewButton("Copy URL");
-    readonly Label gatewayText = NewLabel();
-    readonly CheckBox startWithWindows = new() { Text = "Start with Windows", AutoSize = true, Anchor = AnchorStyles.Left };
+    readonly Action restart;
+    readonly LocalSettings settings;
+    readonly ChatProxy chat;
+    readonly WebView2 view = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Background };
     CancellationTokenSource? downloading;
-    string? downloadMessage;
+    string? downloadProfile;
+    string? downloadText;
     ServiceStatus? last;
+    bool ready;
     bool tailscaleBusy;
     bool allowClose;
 
-    public PanelForm(HomeLlmService service, Func<Task> exit)
+    public PanelForm(HomeLlmService service, Func<Task> exit, Action restart)
     {
         this.service = service;
         this.exit = exit;
+        this.restart = restart;
+        settings = new LocalSettings(service.Config);
+        chat = new ChatProxy(() => $"http://127.0.0.1:{service.GatewayPort}/v1", service.Config.Secret("api_key"), Post);
         Text = "HomeLlm";
-        Icon = StateIcon.For(EngineState.Ready);
-        Font = new Font("Segoe UI", 9);
-        FormBorderStyle = FormBorderStyle.FixedSingle;
-        MaximizeBox = false;
-        AutoSize = true;
-        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        Icon = StateIcon.For(EngineState.Stopped);
+        BackColor = Background;
         StartPosition = FormStartPosition.CenterScreen;
-        Padding = new Padding(10);
-
-        foreach (var profile in service.Config.Profiles)
-        {
-            profiles.Items.Add(profile.Reference);
-        }
-        profiles.SelectedItem = service.Config.App.Engine.DefaultProfile;
-        if (profiles.SelectedIndex < 0 && profiles.Items.Count > 0)
-        {
-            profiles.SelectedIndex = 0;
-        }
-        profiles.SelectedIndexChanged += (_, _) => UpdateButtons();
-
-        var root = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, Dock = DockStyle.Fill };
-        root.Controls.Add(Section("Model", Grid(3,
-            (profiles, 3),
-            (load, 1), (unload, 1), (download, 1),
-            (engineState, 3),
-            (engineDetail, 3))));
-        root.Controls.Add(Section("Resources", Grid(3,
-            (NewLabel("RAM"), 1), (ram, 1), (ramText, 1),
-            (NewLabel("VRAM"), 1), (vram, 1), (vramText, 1),
-            (NewLabel("Model process"), 1), (engineRam, 2))));
-        root.Controls.Add(Section("KV cache", Grid(2, (kvText, 1), (kvClear, 1))));
-        root.Controls.Add(Section("Tailscale", Grid(2,
-            (tailscaleText, 2),
-            (tailscaleToggle, 1), (tailscaleCopy, 1))));
-        var copyUrl = NewButton("Copy URL");
-        var copyKey = NewButton("Copy API key");
-        var openLogs = NewButton("Open logs");
-        var quit = NewButton("Quit");
-        root.Controls.Add(Section("API", Grid(3,
-            (gatewayText, 3),
-            (copyUrl, 1), (copyKey, 1), (openLogs, 1),
-            (startWithWindows, 2), (quit, 1))));
-        Controls.Add(root);
-
-        load.Click += (_, _) => Load(profiles.SelectedItem as string);
-        unload.Click += async (_, _) =>
-        {
-            unload.Enabled = false;
-            await service.Engine.StopAsync();
-        };
-        download.Click += async (_, _) => await DownloadAsync();
-        kvClear.Click += (_, _) => Try(service.Engine.ClearKvCache);
-        tailscaleToggle.Click += async (_, _) => await ToggleTailscaleAsync();
-        tailscaleCopy.Click += (_, _) =>
-        {
-            if (last?.Tailscale.Url is { } url)
-            {
-                Clipboard.SetText(url);
-            }
-        };
-        copyUrl.Click += (_, _) => Clipboard.SetText(last?.GatewayUrl ?? $"http://127.0.0.1:{service.GatewayPort}/v1");
-        copyKey.Click += (_, _) => Clipboard.SetText(service.Config.Secret("api_key"));
-        openLogs.Click += (_, _) =>
-        {
-            Directory.CreateDirectory(service.Config.LogsDir);
-            Process.Start("explorer.exe", service.Config.LogsDir);
-        };
-        quit.Click += async (_, _) => await exit();
-        startWithWindows.Checked = StartsWithWindows();
-        startWithWindows.CheckedChanged += (_, _) => SetStartWithWindows(startWithWindows.Checked);
-        UpdateButtons();
+        Size = new Size(1120, 760);
+        MinimumSize = new Size(860, 600);
+        Controls.Add(view);
+        _ = InitializeAsync();
     }
 
     public void ShowPanel()
     {
         Show();
-        WindowState = FormWindowState.Normal;
+        if (WindowState == FormWindowState.Minimized)
+        {
+            WindowState = FormWindowState.Normal;
+        }
         TopMost = true;
         TopMost = false;
         Activate();
+        Push();
     }
 
     public new void Load(string? reference)
@@ -137,7 +78,6 @@ sealed class PanelForm : Form
             return;
         }
         tailscaleBusy = true;
-        UpdateButtons();
         try
         {
             var serving = last?.Tailscale.Serving ?? await Task.Run(() => service.Tailscale.Status(refresh: true).Serving);
@@ -158,60 +98,28 @@ sealed class PanelForm : Form
                 Apply(status);
             }
         }
-        catch (Exception error) when (error is InvalidOperationException or ArgumentException or IOException or System.ComponentModel.Win32Exception)
+        catch (Exception error) when (IsExpected(error))
         {
-            MessageBox.Show(this, error.Message, "HomeLlm", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Warn(error.Message);
         }
         finally
         {
             tailscaleBusy = false;
-            if (!IsDisposed)
-            {
-                UpdateButtons();
-            }
         }
     }
 
     public void Apply(ServiceStatus status)
     {
         last = status;
-        var engine = status.Engine;
-        engineState.Text = engine.Profile is { } profile ? $"{Title(engine.State)}: {profile}" : Title(engine.State);
-        engineState.ForeColor = StateIcon.ColorOf(engine.State);
-        engineDetail.Text = downloadMessage ?? engine.Error ?? (engine.Restarts > 0 ? $"Restarted {engine.Restarts} time(s) in the last 10 minutes" : "");
-        Icon = StateIcon.For(engine.State);
+        Icon = StateIcon.For(status.Engine.State);
+        Push();
+    }
 
-        SetBar(ram, ramText, status.System.RamUsedGib, status.System.RamTotalGib);
-        if (status.System.Gpu is { } gpu)
-        {
-            SetBar(vram, vramText, gpu.UsedGib, gpu.TotalGib);
-        }
-        else
-        {
-            vramText.Text = "nvidia-smi not found";
-        }
-        engineRam.Text = engine.RamGib is { } rss ? $"{rss:0.00} GiB" : "not running";
-
-        if (engine.Profile is { } loaded && !profiles.DroppedDown && profiles.Items.Contains(loaded))
-        {
-            profiles.SelectedItem = loaded;
-        }
-
-        var kv = engine.KvCache;
-        kvText.Text = $"{kv.Sessions} session{(kv.Sessions == 1 ? "" : "s")}, {kv.UsedGib:0.00} of {kv.MaxGib:0.##} GiB"
-            + (engine.LastCache is { } cache ? $", last: {cache}" : "");
-
-        var ts = status.Tailscale;
-        tailscaleText.Text = ts.Error ?? (!ts.Installed
-            ? "Tailscale not found"
-            : !ts.Connected
-                ? "Disconnected"
-                : ts.Serving
-                    ? $"Serving {ts.Url}"
-                    : ts.Ip is { } ip ? $"Stopped ({ip})" : "Stopped");
-        tailscaleToggle.Text = ts.Serving ? "Stop serve" : "Start serve";
-        gatewayText.Text = $"{status.GatewayUrl}    queued: {engine.Queued}";
-        UpdateButtons();
+    public new void Close()
+    {
+        allowClose = true;
+        chat.Dispose();
+        base.Close();
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -225,66 +133,215 @@ sealed class PanelForm : Form
         base.OnFormClosing(e);
     }
 
-    public new void Close()
+    async Task InitializeAsync()
     {
-        allowClose = true;
-        base.Close();
-    }
-
-    async Task DownloadAsync()
-    {
-        if (downloading is not null)
+        try
         {
-            downloading.Cancel();
+            var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(service.Config.DataDir, "webview2"));
+            await view.EnsureCoreWebView2Async(environment);
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            MessageBox.Show("The Microsoft Edge WebView2 Runtime is required. Install it from https://developer.microsoft.com/microsoft-edge/webview2/", "HomeLlm", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
-        if (profiles.SelectedItem is not string reference)
+        var core = view.CoreWebView2;
+        core.Settings.AreDevToolsEnabled = Debugger.IsAttached;
+        core.Settings.AreDefaultContextMenusEnabled = false;
+        core.Settings.IsStatusBarEnabled = false;
+        core.Settings.IsZoomControlEnabled = false;
+        core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        core.AddWebResourceRequestedFilter(Origin + "/*", CoreWebView2WebResourceContext.All);
+        core.WebResourceRequested += (_, e) => e.Response = Serve(core.Environment, e.Request.Uri);
+        core.NavigationStarting += (_, e) => e.Cancel = !e.Uri.StartsWith(Origin + "/", StringComparison.Ordinal);
+        core.NewWindowRequested += (_, e) => e.Handled = true;
+        core.WebMessageReceived += async (_, e) =>
+        {
+            if (e.Source.StartsWith(Origin + "/", StringComparison.Ordinal))
+            {
+                await HandleAsync(e.WebMessageAsJson);
+            }
+        };
+        core.Navigate(Origin + "/index.html");
+    }
+
+    static CoreWebView2WebResourceResponse Serve(CoreWebView2Environment environment, string uri)
+    {
+        var name = "ui/" + new Uri(uri).AbsolutePath.TrimStart('/');
+        var stream = typeof(PanelForm).Assembly.GetManifestResourceStream(name);
+        if (stream is null)
+        {
+            return environment.CreateWebResourceResponse(null, 404, "Not Found", "");
+        }
+        var type = Path.GetExtension(name) switch
+        {
+            ".html" => "text/html",
+            ".css" => "text/css",
+            ".js" => "text/javascript",
+            ".svg" => "image/svg+xml",
+            _ => "application/octet-stream",
+        };
+        return environment.CreateWebResourceResponse(stream, 200, "OK", $"Content-Type: {type}; charset=utf-8\r\nCache-Control: no-store");
+    }
+
+    async Task HandleAsync(string json)
+    {
+        var message = JsonNode.Parse(json) as JsonObject;
+        var command = message?["cmd"]?.GetValue<string>();
+        try
+        {
+            switch (command)
+            {
+                case "ready":
+                    ready = true;
+                    Push();
+                    break;
+                case "load":
+                    service.Engine.Start(message!["profile"]!.GetValue<string>());
+                    await RefreshAsync();
+                    break;
+                case "unload":
+                    await service.Engine.StopAsync();
+                    await RefreshAsync();
+                    break;
+                case "download":
+                    await DownloadAsync(message!["profile"]!.GetValue<string>());
+                    break;
+                case "cancelDownload":
+                    downloading?.Cancel();
+                    break;
+                case "kvClear":
+                    service.Engine.ClearKvCache();
+                    await RefreshAsync();
+                    break;
+                case "kvDrop":
+                    service.Engine.DropKv(message!["id"]!.GetValue<string>());
+                    await RefreshAsync();
+                    break;
+                case "tailscale":
+                    await ToggleTailscaleAsync();
+                    break;
+                case "copy":
+                    Clipboard.SetText(message!["what"]!.GetValue<string>() switch
+                    {
+                        "apiKey" => service.Config.Secret("api_key"),
+                        "tailscale" => last?.Tailscale.Url ?? "",
+                        "text" => message["text"]!.GetValue<string>(),
+                        _ => last?.GatewayUrl ?? $"http://127.0.0.1:{service.GatewayPort}/v1",
+                    });
+                    Post(new { type = "toast", text = "Copied" });
+                    break;
+                case "revealKey":
+                    Post(new { type = "apiKey", value = service.Config.Secret("api_key") });
+                    break;
+                case "openLogs":
+                    Open(service.Config.LogsDir);
+                    break;
+                case "openData":
+                    Open(service.Config.DataDir);
+                    break;
+                case "setting":
+                    settings.Set(message!["key"]!.GetValue<string>(), message["value"]);
+                    Push();
+                    break;
+                case "theme":
+                    SetCaption(message!["dark"]!.GetValue<bool>(), message["caption"]!.GetValue<string>());
+                    break;
+                case "chat":
+                    await chat.SendAsync(message!["id"]!.GetValue<string>(), message["body"]!.AsObject());
+                    break;
+                case "chatStop":
+                    chat.Stop(message!["id"]!.GetValue<string>());
+                    break;
+                case "restart":
+                    restart();
+                    break;
+                case "quit":
+                    await exit();
+                    break;
+            }
+        }
+        catch (Exception error) when (IsExpected(error) || error is NullReferenceException or JsonException)
+        {
+            Warn(error.Message);
+        }
+    }
+
+    async Task RefreshAsync()
+    {
+        var status = await Task.Run(service.Status);
+        if (!IsDisposed)
+        {
+            Apply(status);
+        }
+    }
+
+    async Task DownloadAsync(string reference)
+    {
+        if (downloading is not null)
         {
             return;
         }
         downloading = new CancellationTokenSource();
-        download.Text = "Cancel";
+        downloadProfile = reference;
+        downloadText = "Starting";
+        Push();
         var progress = new Progress<DownloadProgress>(p =>
         {
             var size = p.Total is { } total ? $" {p.Done / (double)(1L << 30):0.00} / {total / (double)(1L << 30):0.00} GiB" : "";
-            downloadMessage = $"{p.File}: {p.Stage}{size}";
-            engineDetail.Text = downloadMessage;
+            downloadText = $"{p.File}: {p.Stage}{size}";
         });
         try
         {
             using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
             var pipeline = new DownloadPipeline(service.Config, new Downloader(http, progress));
             await Task.Run(() => pipeline.TargetAsync(reference, downloading.Token));
-            downloadMessage = null;
+            Post(new { type = "toast", text = "Download complete" });
         }
         catch (OperationCanceledException)
         {
-            downloadMessage = "Download cancelled; it resumes from where it stopped";
+            Post(new { type = "toast", text = "Download paused; it resumes where it stopped" });
         }
         catch (Exception error) when (error is HttpRequestException or IOException or InvalidOperationException or InvalidDataException)
         {
-            downloadMessage = error.Message;
+            Warn(error.Message);
         }
         finally
         {
             downloading.Dispose();
             downloading = null;
-            download.Text = "Download";
+            downloadProfile = null;
+            downloadText = null;
         }
-        engineDetail.Text = downloadMessage ?? "Download complete";
+        await RefreshAsync();
     }
 
-    void UpdateButtons()
+    void Push()
     {
-        var state = last?.Engine.State ?? EngineState.Stopped;
-        var selected = profiles.SelectedItem as string;
-        var downloaded = last?.Profiles.FirstOrDefault(p => p.Reference == selected)?.Downloaded ?? false;
-        load.Enabled = state is EngineState.Stopped or EngineState.Failed && downloaded && downloading is null;
-        unload.Enabled = state is not EngineState.Stopped;
-        download.Enabled = downloading is not null || !downloaded;
-        var ts = last?.Tailscale;
-        tailscaleToggle.Enabled = !tailscaleBusy && ts is { Installed: true, Connected: true };
-        tailscaleCopy.Enabled = ts?.Url is not null;
+        if (ready && last is not null && Visible && WindowState != FormWindowState.Minimized)
+        {
+            Post(UiSnapshot.Build(service, last, settings, downloadProfile, downloadText));
+        }
+    }
+
+    void Post(object message)
+    {
+        if (ready && !IsDisposed)
+        {
+            view.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(message, Json));
+        }
+    }
+
+    void Warn(string text)
+    {
+        if (ready && Visible)
+        {
+            Post(new { type = "toast", text, error = true });
+        }
+        else
+        {
+            MessageBox.Show(text, "HomeLlm", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     void Try(Action action)
@@ -293,83 +350,32 @@ sealed class PanelForm : Form
         {
             action();
         }
-        catch (Exception error) when (error is InvalidOperationException or ArgumentException or IOException or System.ComponentModel.Win32Exception)
+        catch (Exception error) when (IsExpected(error))
         {
-            MessageBox.Show(this, error.Message, "HomeLlm", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Warn(error.Message);
         }
     }
 
-    static bool StartsWithWindows()
+    static bool IsExpected(Exception error) =>
+        error is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or ExternalException;
+
+    static void Open(string directory)
     {
-        using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-        return key?.GetValue("HomeLlm") is string;
+        Directory.CreateDirectory(directory);
+        Process.Start("explorer.exe", directory);
     }
 
-    static void SetStartWithWindows(bool enabled)
+    void SetCaption(bool dark, string hex)
     {
-        using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (enabled)
-        {
-            key.SetValue("HomeLlm", $"\"{Environment.ProcessPath}\" --minimized");
-        }
-        else
-        {
-            key.DeleteValue("HomeLlm", false);
-        }
+        var color = ColorTranslator.FromHtml(hex);
+        BackColor = color;
+        view.DefaultBackgroundColor = color;
+        var useDark = dark ? 1 : 0;
+        DwmSetWindowAttribute(Handle, 20, ref useDark, sizeof(int));
+        var caption = color.R | (color.G << 8) | (color.B << 16);
+        DwmSetWindowAttribute(Handle, 35, ref caption, sizeof(int));
     }
 
-    static void SetBar(ProgressBar bar, Label label, double used, double total)
-    {
-        bar.Value = total > 0 ? (int)Math.Clamp(used / total * 100, 0, 100) : 0;
-        label.Text = $"{used:0.0} / {total:0.0} GiB";
-    }
-
-    static string Title(EngineState state) => state.ToString();
-
-    static GroupBox Section(string title, Control content) => new()
-    {
-        Text = title,
-        AutoSize = true,
-        AutoSizeMode = AutoSizeMode.GrowAndShrink,
-        Dock = DockStyle.Fill,
-        Padding = new Padding(8),
-        Controls = { content },
-    };
-
-    static TableLayoutPanel Grid(int columns, params (Control Control, int Span)[] cells)
-    {
-        var grid = new TableLayoutPanel { ColumnCount = columns, AutoSize = true, Dock = DockStyle.Fill };
-        for (var i = 0; i < columns; i++)
-        {
-            grid.ColumnStyles.Add(columns == 3 && i == 1
-                ? new ColumnStyle(SizeType.Absolute, 200)
-                : new ColumnStyle(SizeType.AutoSize));
-        }
-        foreach (var (control, span) in cells)
-        {
-            grid.Controls.Add(control);
-            grid.SetColumnSpan(control, span);
-        }
-        return grid;
-    }
-
-    static Label NewLabel(string text = "", bool bold = false) => new()
-    {
-        Text = text,
-        AutoSize = true,
-        MaximumSize = new Size(460, 0),
-        Anchor = AnchorStyles.Left,
-        Margin = new Padding(3, 6, 3, 6),
-        Font = bold ? new Font("Segoe UI", 9, FontStyle.Bold) : null,
-    };
-
-    static Button NewButton(string text) => new()
-    {
-        Text = text,
-        AutoSize = true,
-        MinimumSize = new Size(110, 28),
-        Anchor = AnchorStyles.Left,
-    };
-
-    static ProgressBar NewBar() => new() { Dock = DockStyle.Fill, Margin = new Padding(3, 8, 3, 8) };
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 }

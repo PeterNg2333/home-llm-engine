@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HomeLlm</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M12 2c4 3.5 6 7.2 6 11a6 6 0 0 1-12 0c0-3.8 2-7.5 6-11z"/><path d="M12 22v-9"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h9"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.6"/><path d="m21 15-5-5L5 21"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></symbol>
+    <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v9"/><path d="M6.4 7.4a8 8 0 1 0 11.2 0"/></symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></symbol>
+    <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+    <symbol id="i-queue" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-in" viewBox="0 0 24 24"><path d="M12 4v13M6 11l6 6 6-6M5 20h14"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M12 20V7M6 13l6-6 6 6M5 4h14"/></symbol>
+    <symbol id="i-thermo" viewBox="0 0 24 24"><path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+    <symbol id="i-brain" viewBox="0 0 24 24"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a3 3 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/></symbol>
+    <symbol id="i-hash" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16"/></symbol>
+    <symbol id="i-rocket" viewBox="0 0 24 24"><path d="M5 15c-1.5 1.5-2 5-2 5s3.5-.5 5-2M9 15l-3-3c2-6 7-9 14-9 0 7-3 12-9 14z"/><circle cx="15" cy="9" r="1.5"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4 18a9 9 0 1 1 16 0"/><path d="m12 14 4-5"/></symbol>
+    <symbol id="i-dollar" viewBox="0 0 24 24"><path d="M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></symbol>
+    <symbol id="i-sigma" viewBox="0 0 24 24"><path d="M18 5H6l6 7-6 7h12"/></symbol>
+  </defs>
+</svg>
+
+<div class="app">
+  <aside class="rail">
+    <div class="logo" data-tip="HomeLlm"><svg class="i"><use href="#i-leaf"/></svg></div>
+    <nav id="nav">
+      <button data-page="model" data-tip="Model" data-tip-side="right" class="active"><svg class="i"><use href="#i-box"/></svg></button>
+      <button data-page="dashboard" data-tip="Dashboard" data-tip-side="right"><svg class="i"><use href="#i-activity"/></svg></button>
+      <button data-page="resources" data-tip="Resources" data-tip-side="right"><svg class="i"><use href="#i-server"/></svg></button>
+      <button data-page="connection" data-tip="Connection" data-tip-side="right"><svg class="i"><use href="#i-link"/></svg></button>
+      <button data-page="settings" data-tip="Settings" data-tip-side="right"><svg class="i"><use href="#i-settings"/></svg></button>
+    </nav>
+    <button class="rail-btn" id="themeBtn" data-tip="Theme" data-tip-side="right"><svg class="i"><use href="#i-moon"/></svg></button>
+  </aside>
+
+  <div class="main">
+    <header class="top">
+      <h1 id="title">Model</h1>
+      <div class="seg" id="modelSeg">
+        <button class="active" data-sub="manage"><svg class="i"><use href="#i-box"/></svg>Manage</button>
+        <button data-sub="chat"><svg class="i"><use href="#i-chat"/></svg>Chat</button>
+      </div>
+      <div class="seg" id="rangeSeg" hidden>
+        <button class="active" data-range="60">1m</button>
+        <button data-range="300">5m</button>
+        <button data-range="900">15m</button>
+      </div>
+      <span class="grow"></span>
+      <div class="live" id="live" data-tip="Generated tokens per second, now"><svg class="i"><use href="#i-out"/></svg><b id="liveOut">0</b><span>tok/s</span></div>
+      <div class="pill" id="statePill"><span class="dot" id="stateDot"></span><span id="stateText">Stopped</span></div>
+    </header>
+
+    <main id="pages">
+      <section class="page active" id="page-model">
+        <div id="sub-manage" class="stack">
+          <div class="card hero">
+            <div class="hero-main">
+              <div class="hero-name" id="heroName">No model loaded</div>
+              <div class="chips" id="heroChips"></div>
+              <div class="error" id="heroError" hidden><svg class="i"><use href="#i-alert"/></svg><span></span></div>
+            </div>
+            <div class="row">
+              <button class="btn" id="unloadBtn"><svg class="i"><use href="#i-stop"/></svg>Unload</button>
+              <button class="btn primary" id="loadBtn"><svg class="i"><use href="#i-play"/></svg>Load</button>
+            </div>
+          </div>
+          <div class="grid g4">
+            <div class="card tile" data-tip="Memory used by llama-server"><div class="tile-k"><svg class="i"><use href="#i-cpu"/></svg>Process</div><div class="tile-v"><span id="mRam">–</span><small>GiB</small></div></div>
+            <div class="card tile" data-tip="Tokens of the last request (prompt + reply) out of the context window"><div class="tile-k"><svg class="i"><use href="#i-layers"/></svg>Context</div><div class="tile-v"><span id="mCtx">–</span><small id="mCtxMax"></small></div></div>
+            <div class="card tile" data-tip="Generation speed of the last request"><div class="tile-k"><svg class="i"><use href="#i-zap"/></svg>Speed</div><div class="tile-v"><span id="mTps">–</span><small>tok/s</small></div></div>
+            <div class="card tile" data-tip="Requests waiting or running. One runs at a time."><div class="tile-k"><svg class="i"><use href="#i-queue"/></svg>Queue</div><div class="tile-v"><span id="mQueue">0</span><small id="mQueueMax"></small></div></div>
+          </div>
+          <div class="card flush">
+            <div class="list" id="profiles"></div>
+          </div>
+        </div>
+
+        <div id="sub-chat" class="chat card flush" hidden>
+          <div class="chat-log" id="chatLog">
+            <div class="empty" id="chatEmpty"><svg class="i xl"><use href="#i-chat"/></svg><span id="chatModel">Load a model to chat</span></div>
+          </div>
+          <div class="attach" id="attachRow" hidden></div>
+          <div class="composer">
+            <button class="icon" id="newChat" data-tip="New chat"><svg class="i"><use href="#i-plus"/></svg></button>
+            <label class="icon" data-tip="Attach image"><input type="file" id="imageInput" accept="image/*" multiple hidden><svg class="i"><use href="#i-image"/></svg></label>
+            <button class="icon toggle" id="thinkBtn" data-tip="Thinking"><svg class="i"><use href="#i-brain"/></svg></button>
+            <textarea id="chatInput" rows="1" placeholder="Message"></textarea>
+            <button class="btn primary icon-only" id="sendBtn" data-tip="Send"><svg class="i"><use href="#i-send"/></svg></button>
+          </div>
+        </div>
+      </section>
+
+      <section class="page stack" id="page-dashboard">
+        <div class="grid g5">
+          <div class="card tile" data-tip="Prompt tokens evaluated per second (cache hits excluded)"><div class="tile-k"><svg class="i c-in"><use href="#i-in"/></svg>In</div><div class="tile-v"><span id="kIn">0</span><small>tok/s</small></div></div>
+          <div class="card tile" data-tip="Tokens generated per second"><div class="tile-k"><svg class="i c-out"><use href="#i-out"/></svg>Out</div><div class="tile-v"><span id="kOut">0</span><small>tok/s</small></div></div>
+          <div class="card tile" id="kReqTile"><div class="tile-k"><svg class="i"><use href="#i-hash"/></svg>Requests</div><div class="tile-v"><span id="kReq">0</span><small>/min</small></div></div>
+          <div class="card tile" id="kTtftTile"><div class="tile-k"><svg class="i"><use href="#i-clock"/></svg>First token</div><div class="tile-v"><span id="kTtft">–</span><small>s</small></div></div>
+          <div class="card tile" id="kHitTile"><div class="tile-k"><svg class="i"><use href="#i-db"/></svg>Cache hit</div><div class="tile-v"><span id="kHit">–</span><small>%</small></div></div>
+        </div>
+        <div class="grid g2">
+          <div class="card"><div class="card-h"><svg class="i c-in"><use href="#i-in"/></svg>In<span class="grow"></span><span class="muted mono" id="inSum"></span></div><div class="chart" id="inChart"></div></div>
+          <div class="card"><div class="card-h"><svg class="i c-out"><use href="#i-out"/></svg>Out<span class="grow"></span><span class="muted mono" id="outSum"></span></div><div class="chart" id="outChart"></div></div>
+        </div>
+        <div class="card flush">
+          <table class="table">
+            <thead><tr><th></th><th>Time</th><th>Endpoint</th><th>Session</th><th class="num" data-tip="Prompt tokens">In</th><th class="num" data-tip="Prompt tokens served from the KV cache">Cached</th><th class="num" data-tip="Generated tokens">Out</th><th class="num" data-tip="Time to first token">TTFT</th><th class="num">tok/s</th></tr></thead>
+            <tbody id="reqRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="page stack" id="page-resources">
+        <div class="grid g2">
+          <div class="card">
+            <div class="card-h"><svg class="i"><use href="#i-cpu"/></svg>RAM<span class="grow"></span><span class="big mono" id="ramText">–</span></div>
+            <div class="bar"><span id="ramBar"></span></div>
+            <div class="chart" id="ramChart"></div>
+          </div>
+          <div class="card">
+            <div class="card-h"><svg class="i"><use href="#i-monitor"/></svg>VRAM<span class="grow"></span><span class="big mono" id="vramText">–</span></div>
+            <div class="bar"><span id="vramBar"></span></div>
+            <div class="chart" id="vramChart"></div>
+          </div>
+        </div>
+        <div class="grid g3">
+          <div class="card ring-card" id="gpuCard">
+            <svg class="ring" viewBox="0 0 80 80"><circle class="track" cx="40" cy="40" r="32"/><circle class="val" id="gpuRing" cx="40" cy="40" r="32"/><text x="40" y="40" id="gpuRingText">–</text></svg>
+            <div class="ring-side">
+              <div class="tile-k"><svg class="i"><use href="#i-gauge"/></svg>GPU</div>
+              <div class="chips"><span class="chip" data-tip="Temperature"><svg class="i"><use href="#i-thermo"/></svg><span id="gpuTemp">–</span></span><span class="chip" data-tip="Power draw"><svg class="i"><use href="#i-plug"/></svg><span id="gpuPower">–</span></span></div>
+            </div>
+          </div>
+          <div class="card ring-card" data-tip="Tokens of the last request out of the context window">
+            <svg class="ring" viewBox="0 0 80 80"><circle class="track" cx="40" cy="40" r="32"/><circle class="val" id="ctxRing" cx="40" cy="40" r="32"/><text x="40" y="40" id="ctxRingText">–</text></svg>
+            <div class="ring-side">
+              <div class="tile-k"><svg class="i"><use href="#i-layers"/></svg>Context</div>
+              <div class="mono muted" id="ctxText">–</div>
+            </div>
+          </div>
+          <div class="card ring-card" data-tip="Share of today's prompt tokens served from the KV cache">
+            <svg class="ring" viewBox="0 0 80 80"><circle class="track" cx="40" cy="40" r="32"/><circle class="val" id="hitRing" cx="40" cy="40" r="32"/><text x="40" y="40" id="hitRingText">–</text></svg>
+            <div class="ring-side">
+              <div class="tile-k"><svg class="i"><use href="#i-db"/></svg>Cache hit</div>
+              <div class="mono muted" id="hitText">today</div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h"><svg class="i"><use href="#i-db"/></svg>KV cache<span class="grow"></span><span class="mono muted" id="kvText"></span><button class="icon danger" id="kvClear" data-tip="Clear all"><svg class="i"><use href="#i-trash"/></svg></button></div>
+          <div class="bar"><span id="kvBar"></span></div>
+          <div class="list compact" id="kvRows"></div>
+        </div>
+        <div class="grid g4">
+          <div class="card tile" data-tip="Prompt tokens today"><div class="tile-k"><svg class="i c-in"><use href="#i-in"/></svg>In today</div><div class="tile-v"><span id="tIn">–</span></div></div>
+          <div class="card tile" data-tip="Generated tokens today"><div class="tile-k"><svg class="i c-out"><use href="#i-out"/></svg>Out today</div><div class="tile-v"><span id="tOut">–</span></div></div>
+          <div class="card tile" data-tip="Requests today"><div class="tile-k"><svg class="i"><use href="#i-sigma"/></svg>Requests</div><div class="tile-v"><span id="tReq">–</span></div></div>
+          <div class="card tile" id="tSavedTile"><div class="tile-k"><svg class="i"><use href="#i-dollar"/></svg>Saved</div><div class="tile-v"><span id="tSaved">–</span></div></div>
+        </div>
+      </section>
+
+      <section class="page stack" id="page-connection">
+        <div class="card">
+          <div class="card-h"><svg class="i"><use href="#i-globe"/></svg>Tailscale<span class="grow"></span><span class="badge" id="tsBadge"></span></div>
+          <div class="copy-row"><code id="tsUrl">–</code><button class="icon" data-copy="tailscale" data-tip="Copy"><svg class="i"><use href="#i-copy"/></svg></button></div>
+          <div class="row"><button class="btn" id="tsToggle"></button><span class="muted mono" id="tsIp"></span></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><svg class="i"><use href="#i-terminal"/></svg>Local API<span class="grow"></span><span class="badge good"><span class="dot"></span>Listening</span></div>
+          <div class="copy-row"><code id="apiUrl">–</code><button class="icon" data-copy="gateway" data-tip="Copy"><svg class="i"><use href="#i-copy"/></svg></button></div>
+          <div class="copy-row"><svg class="i muted"><use href="#i-key"/></svg><code id="apiKey">••••••••••••••••••••••••</code><button class="icon" id="revealKey" data-tip="Show"><svg class="i"><use href="#i-eye"/></svg></button><button class="icon" data-copy="apiKey" data-tip="Copy"><svg class="i"><use href="#i-copy"/></svg></button></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><svg class="i"><use href="#i-rocket"/></svg>Try it<span class="grow"></span><button class="icon" id="copyCurl" data-tip="Copy"><svg class="i"><use href="#i-copy"/></svg></button></div>
+          <pre class="code" id="curl"></pre>
+        </div>
+      </section>
+
+      <section class="page stack" id="page-settings">
+        <div class="banner" id="restartBanner" hidden><svg class="i"><use href="#i-refresh"/></svg><span>Restart to apply</span><span class="grow"></span><button class="btn primary sm" data-action="restart">Restart</button></div>
+        <div class="card flush settings">
+          <div class="set"><svg class="i"><use href="#i-power"/></svg><span>Start with Windows</span><span class="grow"></span><button class="switch" data-setting="startWithWindows"></button></div>
+          <div class="set"><svg class="i"><use href="#i-play"/></svg><span>Load model on start</span><span class="grow"></span><button class="switch" data-setting="autoStart"></button></div>
+          <div class="set"><svg class="i"><use href="#i-box"/></svg><span>Default model</span><span class="grow"></span><select id="defaultProfile"></select></div>
+          <div class="set"><svg class="i"><use href="#i-sun"/></svg><span>Theme</span><span class="grow"></span><div class="seg" id="themeSeg"><button data-t="system" data-tip="System"><svg class="i"><use href="#i-monitor"/></svg></button><button data-t="light" data-tip="Light"><svg class="i"><use href="#i-sun"/></svg></button><button data-t="dark" data-tip="Dark"><svg class="i"><use href="#i-moon"/></svg></button></div></div>
+        </div>
+        <div class="card flush settings">
+          <div class="set"><svg class="i"><use href="#i-db"/></svg><span>Disk KV cache</span><span class="info" data-tip="Keeps each session's prompt state on disk so follow-ups skip the prompt">i</span><span class="grow"></span><button class="switch" data-setting="kvEnabled"></button></div>
+          <div class="set"><svg class="i"><use href="#i-layers"/></svg><span>KV cache limit</span><span class="info" data-tip="Oldest sessions are evicted past this size">i</span><span class="grow"></span><input type="range" id="kvMax" min="1" max="32" step="1"><b class="mono" id="kvMaxText"></b></div>
+          <div class="set"><svg class="i"><use href="#i-queue"/></svg><span>Queue limit</span><span class="info" data-tip="Requests beyond this get HTTP 429">i</span><span class="grow"></span><input type="number" id="maxQueue" min="1" max="64"></div>
+          <div class="set"><svg class="i"><use href="#i-file"/></svg><span>Request records</span><span class="info" data-tip="Log requests, samples and events to data/homellm.db">i</span><span class="grow"></span><button class="switch" data-setting="records"></button></div>
+        </div>
+        <div class="row">
+          <button class="btn" data-action="openLogs"><svg class="i"><use href="#i-file"/></svg>Logs</button>
+          <button class="btn" data-action="openData"><svg class="i"><use href="#i-folder"/></svg>Data</button>
+          <button class="btn" data-action="restart"><svg class="i"><use href="#i-refresh"/></svg>Restart</button>
+          <span class="grow"></span>
+          <button class="btn danger" data-action="quit"><svg class="i"><use href="#i-power"/></svg>Quit</button>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+<div class="tip" id="tip"></div>
+<div class="toast" id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
