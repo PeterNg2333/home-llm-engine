@@ -13,6 +13,12 @@ Updated 2026-12-06.
 - The command line (`homellm.exe`, with `report` and `soak`) was removed on 2026-12-06; the owner only wants the app.
 - Source code has no comments by choice; explanations live in the README and this file.
 
+## Thinking and errors
+
+- Profiles start llama-server with `--reasoning off`. The Qwen4 template raises "Conflicting thinking settings" if `reasoning_effort` arrives while `enable_thinking` is false, and only knows `off`, `low`, `high` (its default) and `xhigh`. The gateway therefore turns on `enable_thinking` whenever `reasoning_effort` or OpenRouter's `reasoning` object is present, and maps levels through `reasoningEfforts` in the model JSON (Qwen4: low→low, medium→high, high/xhigh/max→xhigh). Gemma's template has no effort levels, so it only gets `enable_thinking`.
+- While thinking, the gateway sets llama-server's per-request `thinking_budget_tokens` (from `reasoning.max_tokens`, else the smaller of half the context and 3/4 of `max_tokens`), so the answer always has room.
+- Errors use the OpenAI shape. A llama-server `exceed_context_size_error` becomes 400 with `code: "context_length_exceeded"` and OpenAI's "maximum context length" wording, so clients can compact and retry. Compaction itself is the client's job.
+
 ## Panel
 
 - `PanelForm` hosts WebView2. The UI lives in `src/HomeLlm.App/ui/` (plain HTML, CSS, JS, no build step) and is embedded in the exe, served from `https://homellm.ui/`. Navigation away from that origin is blocked.
@@ -43,7 +49,7 @@ Updated 2026-12-06.
 
 ## Verified on an RTX 5070 Ti 16 GB, 32 GiB RAM
 
-- 40 tests pass, including lifecycle tests that crash a fake `llama-server` process, keep-alive tests, Tailscale status parsing tests, and OpenAI/OpenRouter models & usage tracking tests.
+- 61 tests pass, including lifecycle tests that crash a fake `llama-server` process, keep-alive tests, Tailscale status parsing tests, and OpenAI/OpenRouter models & usage tracking tests.
 - `GET /v1/models`, `GET /v1/models/{id}`, `GET /v1/usage`, and `GET /v1/key`: verified live on `127.0.0.1:8089` with `dist/HomeLlm.exe` and `qwen4-35b-a3b/vision-28k` (cold, KV-cached multi-turn with `cached_tokens` and `cache_savings`, streaming SSE, and `/v1/call`).
 - `qwen4-35b-a3b/vision-28k` (replaces `vision-8k`, `q4_0` KV, `--n-cpu-moe 12`, CPU image encoder): verified end to end through the gateway with 18.8K prompt tokens + PNG image (~2,118 t/s prompt, ~63.5 t/s gen, 15.2 / 15.9 GiB VRAM, 15.8 GiB model RAM).
 - Tailscale with Surfshark connected on both PCs: a second Windows PC got `/health` and a `/v1/call` answer through the tailnet.
@@ -51,6 +57,7 @@ Updated 2026-12-06.
 - A 9-minute soak with two workers (with the removed CLI): 164 requests, all 200, no memory growth; KV restore 1.9 s to 0.18 s for the shared-notes sessions.
 - `qwen4-35b-a3b/28k`: KV restore after an engine restart cut prompt processing for 8.6K tokens from 5.8 s to 0.36 s, with the correct answer.
 - Agent streaming with a tool call, and `/v1/call`, work through the gateway.
+- Thinking on `qwen4-35b-a3b/vision-28k` through the gateway: `reasoning_effort` none/low/medium/high and `reasoning: {enabled: false}` behave as mapped; streaming keeps `reasoning_content` and `content` in separate chunks; `reasoning.max_tokens: 200` stopped thinking early and the answer finished; a 32K-token prompt returned 400 `context_length_exceeded`.
 - Killing `llama-server` triggers an automatic restart; the session still restores afterwards.
 - Force-killing the host process also ends `llama-server` (job object) and frees VRAM.
 - Private RAM of the app with a model loaded: 21 MB.
