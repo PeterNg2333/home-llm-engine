@@ -19,6 +19,7 @@ sealed class LocalSettings
         var app = config.App;
         StartWithWindows = ReadStartWithWindows();
         AutoStart = app.Engine.AutoStart;
+        AutoLoad = app.Engine.AutoLoad;
         DefaultProfile = app.Engine.DefaultProfile;
         KvEnabled = app.KvCache.Enabled;
         KvMaxGib = app.KvCache.MaxGib;
@@ -28,6 +29,7 @@ sealed class LocalSettings
 
     public bool StartWithWindows { get; private set; }
     public bool AutoStart { get; private set; }
+    public bool AutoLoad { get; private set; }
     public string DefaultProfile { get; private set; }
     public bool KvEnabled { get; private set; }
     public double KvMaxGib { get; private set; }
@@ -46,6 +48,10 @@ sealed class LocalSettings
             case "autoStart":
                 AutoStart = value!.GetValue<bool>();
                 Write("engine", "autoStart", AutoStart);
+                break;
+            case "autoLoad":
+                AutoLoad = value!.GetValue<bool>();
+                Write("engine", "autoLoad", AutoLoad);
                 break;
             case "defaultProfile":
                 DefaultProfile = value!.GetValue<string>();

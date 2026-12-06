@@ -18,7 +18,7 @@ sealed class PanelForm : Form
     {
         Converters = { new JsonStringEnumConverter() },
     };
-    static readonly Color Background = Color.FromArgb(0, 30, 43);
+    static readonly Color Background = Color.FromArgb(246, 247, 249);
     readonly HomeLlmService service;
     readonly Func<Task> exit;
     readonly Action restart;
@@ -63,12 +63,43 @@ sealed class PanelForm : Form
         Push();
     }
 
-    public new void Load(string? reference)
+    public new async void Load(string? reference)
     {
-        if (reference is not null)
+        try
         {
-            Try(() => service.Engine.Start(reference));
+            if (reference is not null)
+            {
+                await service.Scheduler.LoadAsync(reference);
+                settings.Set("autoLoad", JsonValue.Create(false));
+                await RefreshAsync();
+            }
         }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (IsExpected(error)) { Warn(error.Message); }
+    }
+
+    public async Task SetAutoAsync(bool enabled)
+    {
+        try
+        {
+            await service.Scheduler.SetAutoAsync(enabled);
+            settings.Set("autoLoad", JsonValue.Create(enabled));
+            await RefreshAsync();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (IsExpected(error)) { Warn(error.Message); }
+    }
+
+    public async Task UnloadAsync()
+    {
+        try
+        {
+            await service.Scheduler.StopAsync();
+            settings.Set("autoLoad", JsonValue.Create(false));
+            await RefreshAsync();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (IsExpected(error)) { Warn(error.Message); }
     }
 
     public async Task ToggleTailscaleAsync()
@@ -197,12 +228,15 @@ sealed class PanelForm : Form
                     Push();
                     break;
                 case "load":
-                    service.Engine.Start(message!["profile"]!.GetValue<string>());
+                    await service.Scheduler.LoadAsync(message!["profile"]!.GetValue<string>());
+                    settings.Set("autoLoad", JsonValue.Create(false));
                     await RefreshAsync();
                     break;
+                case "autoMode":
+                    await SetAutoAsync(message!["enabled"]!.GetValue<bool>());
+                    break;
                 case "unload":
-                    await service.Engine.StopAsync();
-                    await RefreshAsync();
+                    await UnloadAsync();
                     break;
                 case "download":
                     await DownloadAsync(message!["profile"]!.GetValue<string>());
@@ -261,6 +295,7 @@ sealed class PanelForm : Form
                     break;
             }
         }
+        catch (OperationCanceledException) { }
         catch (Exception error) when (IsExpected(error) || error is NullReferenceException or JsonException)
         {
             Warn(error.Message);
@@ -357,7 +392,7 @@ sealed class PanelForm : Form
     }
 
     static bool IsExpected(Exception error) =>
-        error is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or ExternalException;
+        error is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or ExternalException or NotReadyException or BusyException;
 
     static void Open(string directory)
     {

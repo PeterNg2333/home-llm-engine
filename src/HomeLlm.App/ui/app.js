@@ -14,6 +14,7 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch { retu
 let S = null;
 let page = 'model';
 let range = 60;
+let period = 'today';
 let selected = null;
 const memory = { ram: [], vram: [] };
 const keys = {};
@@ -45,7 +46,11 @@ function toast(text, error) {
 const titles = { model: 'Model', dashboard: 'Dashboard', resources: 'Resources', connection: 'Connection', settings: 'Settings' };
 function go(name) {
   page = name;
-  $$('#nav button').forEach(b => b.classList.toggle('active', b.dataset.page === name));
+  $$('#nav button').forEach(b => {
+    b.classList.toggle('active', b.dataset.page === name);
+    if (b.dataset.page === name) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
   $$('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + name));
   $('#title').textContent = titles[name];
   $('#modelSeg').hidden = name !== 'model';
@@ -61,7 +66,18 @@ $$('#modelSeg button').forEach(b => b.onclick = () => {
 });
 $$('#rangeSeg button').forEach(b => b.onclick = () => {
   range = +b.dataset.range;
-  $$('#rangeSeg button').forEach(x => x.classList.toggle('active', x === b));
+  $$('#rangeSeg button').forEach(x => {
+    x.classList.toggle('active', x === b);
+    x.setAttribute('aria-pressed', String(x === b));
+  });
+  render();
+});
+$$('#usageSeg button').forEach(b => b.onclick = () => {
+  period = b.dataset.period;
+  $$('#usageSeg button').forEach(x => {
+    x.classList.toggle('active', x === b);
+    x.setAttribute('aria-pressed', String(x === b));
+  });
   render();
 });
 
@@ -87,7 +103,7 @@ function render() {
   if (!S) return;
   const e = S.engine;
   $('#stateDot').className = 'dot ' + stateClass(e.state);
-  $('#stateText').textContent = e.profile ?? 'No model';
+  $('#stateText').textContent = e.profile ?? (S.scheduler.autoLoad ? 'Auto · idle' : 'No model');
   $('#statePill').dataset.tip = e.state + (e.error ? ` · ${e.error}` : '') + (e.restarts ? ` · ${e.restarts} restart(s)` : '');
   $('#liveOut').textContent = fmt(S.traffic.out.at(-1));
   if (page === 'model') renderModel();
@@ -105,25 +121,44 @@ function profileChips(p) {
 
 function renderModel() {
   const e = S.engine;
+  const scheduler = S.scheduler;
+  $$('#engineMode button').forEach(b => {
+    const active = (b.dataset.auto === 'true') === scheduler.autoLoad;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+    b.disabled = scheduler.changingMode;
+  });
+  $('#schedulerHint').textContent = scheduler.changingMode ? 'Waiting for the current response before changing mode…'
+    : scheduler.autoLoad ? 'Requests load the model named by your agent. Models switch between complete responses.'
+    : 'Requests use the loaded model. Enable Auto to switch models from API requests.';
+  $('#schedulerActive').textContent = scheduler.activeProfile
+    ? `${e.state === 'Ready' && e.profile === scheduler.activeProfile ? 'Serving' : 'Loading'} ${scheduler.activeProfile}`
+    : scheduler.nextProfile ? `Next: ${scheduler.nextProfile}` : 'Idle';
+  if (changed('schedule', scheduler.queue.map(q => [q.profile, q.requests, Math.floor(q.oldestWaitSeconds)]))) {
+    $('#schedulerRows').innerHTML = scheduler.queue.length ? scheduler.queue.map(q => `<div class="item">
+      ${icon('queue', 'muted')}<div class="item-main"><div class="item-title">${esc(q.profile)}</div></div>
+      <span class="chip">${num(q.requests)} waiting</span><span class="muted">${ago(Math.floor(q.oldestWaitSeconds))}</span></div>`).join('')
+      : '<div class="item muted">No requests waiting</div>';
+  }
   const running = e.state !== 'Stopped' && e.state !== 'Failed';
   selected ??= e.profile ?? S.settings.defaultProfile ?? S.profiles[0]?.reference;
   const sel = S.profiles.find(p => p.reference === selected);
   const loaded = S.profiles.find(p => p.reference === e.profile);
-  $('#heroName').textContent = running ? e.profile : 'No model loaded';
+  $('#heroName').textContent = running ? e.profile : scheduler.autoLoad ? 'Auto · waiting for requests' : 'No model loaded';
   if (changed('hero', [e.state, e.profile])) {
     $('#heroChips').innerHTML = `<span class="badge ${stateClass(e.state)}"><span class="dot ${stateClass(e.state)}"></span>${e.state}</span>`
       + (running && loaded ? profileChips(loaded) : '');
   }
   $('#heroError').hidden = !e.error;
   $('#heroError span').textContent = e.error ?? '';
-  $('#loadBtn').disabled = running || !sel?.downloaded || !!S.download.profile;
-  $('#unloadBtn').disabled = e.state === 'Stopped';
+  $('#loadBtn').disabled = (!scheduler.autoLoad && running) || !sel?.downloaded || !!S.download.profile || scheduler.changingMode;
+  $('#unloadBtn').disabled = (!scheduler.autoLoad && e.state === 'Stopped') || scheduler.changingMode;
   $('#mRam').textContent = e.ramGib?.toFixed(2) ?? '–';
   $('#mCtx').textContent = fmt(e.contextUsed);
   $('#mCtxMax').textContent = e.context ? '/ ' + ctxK(e.context) : '';
   $('#mTps').textContent = S.requests[0]?.tps?.toFixed(1) ?? '–';
   $('#mQueue').textContent = e.queued;
-  $('#mQueueMax').textContent = '/ ' + e.maxQueue;
+  $('#mQueueMax').textContent = '/ ' + (e.maxQueue + 1);
 
   if (changed('profiles', [S.profiles, selected, e.state, e.profile, S.download])) {
     $('#profiles').innerHTML = S.profiles.map(p => {
@@ -145,8 +180,18 @@ function renderModel() {
     const t = $('#profiles .item-main .mono');
     if (t) t.textContent = S.download.text ?? '';
   }
-  $('#chatModel').textContent = e.state === 'Ready' ? e.profile : 'Load a model to chat';
+  if (changed('chatProfiles', S.profiles)) {
+    $('#chatProfile').innerHTML = S.profiles.map(p => `<option value="${esc(p.reference)}" ${p.downloaded ? '' : 'disabled'}>${esc(p.reference)}</option>`).join('');
+  }
+  chat.profile ??= S.settings.defaultProfile ?? selected;
+  $('#chatProfile').value = chat.profile;
+  $('#chatProfile').disabled = chat.messages.length > 0 || !!chat.busy;
+  $('#chatModel').textContent = scheduler.autoLoad ? 'Send a message to load the selected model' : e.state === 'Ready' ? e.profile : 'Load a model to chat';
+  $('#chatRoute').textContent = chat.busy ? 'Queued or generating…' : 'Fixed for this conversation';
 }
+
+$$('#engineMode button').forEach(b => b.onclick = () => send('autoMode', { enabled: b.dataset.auto === 'true' }));
+$('#chatProfile').onchange = () => { chat.profile = $('#chatProfile').value; };
 
 $('#profiles').onclick = ev => {
   const dl = ev.target.closest('[data-download]');
@@ -206,6 +251,18 @@ const sum = a => a.reduce((x, y) => x + y, 0);
 const quantile = (a, q) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(s.length * q))]; };
 
 function renderDashboard() {
+  const usage = S.usage[period];
+  $('#uCost').textContent = hkd(usage.cost);
+  $('#uSaved').textContent = hkd(usage.savings);
+  $('#uReq').textContent = num(usage.requests);
+  $('#uIn').textContent = fmt(usage.prompt);
+  $('#uIn').title = num(usage.prompt);
+  $('#uOut').textContent = fmt(usage.completion);
+  $('#uOut').title = num(usage.completion);
+  $('#uHit').textContent = pct(usage.cached, usage.prompt) ?? '–';
+  $('#uCacheDetail').textContent = `${num(usage.cached)} of ${num(usage.prompt)} input tokens reused`;
+  $('#usageEmpty').hidden = usage.requests !== 0;
+  $('#usageEmpty').textContent = { today: 'No requests today.', week: 'No requests this week.', month: 'No requests this month.' }[period];
   const inData = S.traffic.in.slice(-range), outData = S.traffic.out.slice(-range);
   $('#kIn').textContent = fmt(S.traffic.in.at(-1));
   $('#kOut').textContent = (S.traffic.out.at(-1) ?? 0).toFixed(1);
@@ -238,7 +295,7 @@ function renderDashboard() {
         <td class="mono muted">${esc(r.session ?? '—')}</td>
         <td class="num">${num(r.prompt)}</td><td class="num muted">${num(r.cached)}</td><td class="num">${num(r.completion)}</td>
         <td class="num">${r.ttftMs == null ? '–' : (r.ttftMs / 1000).toFixed(2)}</td><td class="num">${r.tps?.toFixed(1) ?? '–'}</td></tr>`;
-    }).join('') : `<tr class="empty-row"><td colspan="9">${icon('activity')}</td></tr>`;
+    }).join('') : `<tr class="empty-row"><td colspan="9">No recent requests. Send a message to see traffic here.</td></tr>`;
   }
 }
 
@@ -288,8 +345,8 @@ function renderResources() {
   $('#tIn').textContent = fmt(t.prompt);
   $('#tOut').textContent = fmt(t.completion);
   $('#tReq').textContent = num(t.requests);
-  $('#tSaved').textContent = '$' + (t.savings ?? 0).toFixed(2);
-  $('#tSavedTile').dataset.tip = `Saved by the KV cache today at cloud prices · cloud cost of today's tokens $${(t.cost ?? 0).toFixed(2)}`;
+  $('#tSaved').textContent = hkd(t.savings);
+  $('#tSavedTile').dataset.tip = `Estimated KV cache savings today · cloud equivalent ${hkd(t.cost)} · 1 USD = 7.80 HKD`;
 }
 $('#kvRows').onclick = ev => { const b = ev.target.closest('[data-drop]'); if (b) send('kvDrop', { id: b.dataset.drop }); };
 $('#kvClear').onclick = () => confirm('Delete all KV cache files?') && send('kvClear');
@@ -342,7 +399,7 @@ $$('[data-action]').forEach(b => b.onclick = () => {
   send(action);
 });
 
-const chat = { session: newSession(), messages: [], images: [], think: false, busy: null };
+const chat = { session: newSession(), profile: null, messages: [], images: [], think: false, busy: null };
 function newSession() { return 'ui-' + Math.random().toString(16).slice(2, 10); }
 function addBubble(cls, html) {
   $('#chatEmpty').hidden = true;
@@ -374,10 +431,13 @@ $('#newChat').onclick = () => {
   $('#chatEmpty').hidden = false;
   renderAttach();
   setBusy(false);
+  if (S) renderModel();
 };
 function setBusy(busy) {
   $('#sendBtn use').setAttribute('href', busy ? '#i-stop' : '#i-send');
   $('#sendBtn').dataset.tip = busy ? 'Stop' : 'Send';
+  $('#chatProfile').disabled = chat.messages.length > 0 || busy;
+  $('#chatRoute').textContent = busy ? 'Queued or generating…' : 'Fixed for this conversation';
 }
 const input = $('#chatInput');
 input.oninput = () => { input.style.height = 'auto'; input.style.height = Math.min(160, input.scrollHeight) + 'px'; };
@@ -387,7 +447,11 @@ $('#sendBtn').onclick = () => chat.busy ? send('chatStop', { id: chat.busy.id })
 function sendChat() {
   const text = input.value.trim();
   if (!text && !chat.images.length) return;
-  if (S?.engine.state !== 'Ready') { toast('Load a model first', true); return; }
+  if (!S || (!S.scheduler.autoLoad && S.engine.state !== 'Ready')) { toast('Load a model or enable Auto first', true); return; }
+  const profile = $('#chatProfile').value;
+  if (!profile || !S.profiles.find(p => p.reference === profile)?.downloaded) { toast('Download the selected model first', true); return; }
+  if (!S.scheduler.autoLoad && profile !== S.engine.profile) { toast('Load the selected model or enable Auto first', true); return; }
+  chat.profile = profile;
   const content = chat.images.length
     ? [...(text ? [{ type: 'text', text }] : []), ...chat.images.map(url => ({ type: 'image_url', image_url: { url } }))]
     : text;
@@ -401,7 +465,7 @@ function sendChat() {
   const el = addBubble('ai', `<details class="think" hidden><summary>${icon('brain')}Thinking</summary><div></div></details><div class="bubble typing"></div><div class="meta"></div>`);
   chat.busy = { id, el, text: '', reasoning: '' };
   setBusy(true);
-  const body = { messages: chat.messages, session_id: chat.session };
+  const body = { model: chat.profile, messages: chat.messages, session_id: chat.session };
   if (chat.think) body.reasoning_effort = 'high';
   send('chat', { id, body });
 }
@@ -450,5 +514,5 @@ host?.addEventListener('message', ev => {
   else if (m.type.startsWith('chat')) onChat(m);
 });
 window.addEventListener('resize', render);
-applyTheme(store.get('theme') ?? 'dark');
+applyTheme(store.get('theme') ?? 'light');
 send('ready');

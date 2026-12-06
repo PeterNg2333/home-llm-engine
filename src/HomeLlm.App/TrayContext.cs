@@ -48,7 +48,7 @@ sealed class TrayContext : ApplicationContext
             null,
             Timeout.Infinite,
             executeOnlyOnce: false);
-        if (service.Config.App.Engine.AutoStart)
+        if (service.Config.App.Engine.AutoStart && !service.Config.App.Engine.AutoLoad)
         {
             panel.Load(service.Config.App.Engine.DefaultProfile);
         }
@@ -103,13 +103,17 @@ sealed class TrayContext : ApplicationContext
         menu.Items.Clear();
         menu.Items.Add("Open panel", null, (_, _) => panel.ShowPanel());
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("Auto model switching", null, async (_, _) => await panel.SetAutoAsync(!(status?.Scheduler.AutoLoad ?? false)))
+        {
+            Checked = status?.Scheduler.AutoLoad == true,
+        });
         var load = new ToolStripMenuItem("Load model");
         foreach (var profile in service.Config.Profiles)
         {
             load.DropDownItems.Add(profile.Reference, null, (_, _) => panel.Load(profile.Reference));
         }
         menu.Items.Add(load);
-        menu.Items.Add("Unload model", null, async (_, _) => await service.Engine.StopAsync());
+        menu.Items.Add("Unload model", null, async (_, _) => await panel.UnloadAsync());
         var tailscaleServing = status?.Tailscale.Serving == true;
         var tailscaleItem = new ToolStripMenuItem(tailscaleServing ? "Stop Tailscale" : "Start Tailscale", null, async (_, _) => await panel.ToggleTailscaleAsync())
         {

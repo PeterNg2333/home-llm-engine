@@ -40,6 +40,11 @@ sealed class ChatProxy(Func<string> baseUrl, string apiKey, Action<object> post)
                     continue;
                 }
                 var chunk = JsonNode.Parse(line["data: ".Length..]);
+                if (chunk?["error"] is not null)
+                {
+                    post(new { type = "chatError", id, error = ErrorMessage(chunk.ToJsonString()) ?? "Request failed while waiting for the model" });
+                    return;
+                }
                 var delta = chunk?["choices"] is JsonArray { Count: > 0 } choices ? choices[0]?["delta"] : null;
                 var text = Text(delta?["content"]);
                 var reasoning = Text(delta?["reasoning_content"]);

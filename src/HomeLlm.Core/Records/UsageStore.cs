@@ -54,6 +54,8 @@ public sealed record UsageSummary(
     public double CacheHitRatio => PromptTokens > 0 ? Math.Round(CachedTokens / (double)PromptTokens, 4) : 0;
 }
 
+public sealed record UsagePeriods(UsageSummary Today, UsageSummary Week, UsageSummary Month);
+
 public sealed class UsageStore : IDisposable
 {
     const string CreateSql = """
@@ -150,6 +152,19 @@ public sealed class UsageStore : IDisposable
             command.Parameters.AddWithValue("$cache_savings", (double)entry.Cost.CacheSavings);
             command.ExecuteNonQuery();
         }
+    }
+
+    public UsagePeriods SummarizePeriods(DateTimeOffset? now = null, TimeZoneInfo? timeZone = null)
+    {
+        var instant = now ?? DateTimeOffset.UtcNow;
+        var zone = timeZone ?? TimeZoneInfo.Local;
+        var day = TimeZoneInfo.ConvertTime(instant, zone).Date;
+        var week = day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
+        var month = new DateTime(day.Year, day.Month, 1);
+        UsageSummary Since(DateTime start) => Summarize(
+            startTimeSeconds: new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(start, zone)).ToUnixTimeSeconds(),
+            now: instant);
+        return new UsagePeriods(Since(day), Since(week), Since(month));
     }
 
     public UsageSummary Summarize(

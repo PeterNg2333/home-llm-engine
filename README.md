@@ -9,8 +9,11 @@ Run a local LLM on one Windows PC and call it from your own apps and devices.
 - **Disk KV cache**: each session's prompt state is saved to disk under a size cap and survives
   engine restarts.
 - **Cloudflare Tunnel**: optional, and only ever points at the authenticated gateway.
-- **Tray app**: a WebView2 panel with tabs for Model (manage profiles, chat), Dashboard (live tokens in and out, recent
-  requests), Resources (RAM, VRAM, GPU, KV cache sessions, today's usage), Connection (Tailscale, API key) and Settings.
+- **Tray app**: a WebView2 panel with tabs for Model (manage profiles, chat), Dashboard (combined usage for today/week/month,
+  live tokens in and out, recent requests), Resources (RAM, VRAM, GPU, KV cache sessions, today's usage), Connection (Tailscale,
+  API key) and Settings. Usage combines all models. Cloud equivalent costs and cache savings display in HKD using the fixed
+  reference conversion 1 USD = 7.80 HKD, with extra precision for small amounts. Calendar periods use the PC's local time;
+  weeks start Monday. API prices, usage responses and stored costs remain in USD.
 
 ## Requirements
 
@@ -44,7 +47,7 @@ data/                      untracked: models, runtime, kvcache, logs, state, hom
 dist/                      untracked: the published HomeLlm.exe
 ```
 
-A profile is named `<model>/<profile>`, for example `qwen4-35b-a3b/28k`.
+A profile is named `<model>/<profile>`, for example `qwen4-35b-a3b/vision-28k`.
 
 ## Quick start
 
@@ -66,7 +69,6 @@ repository or set `HOMELLM_ROOT`.
 
 | Profile | Context | Vision | Disk KV cache |
 |---|---:|---|---|
-| `qwen4-35b-a3b/28k` | 28K | no | yes |
 | `qwen4-35b-a3b/vision-28k` | 28K | yes, encoder on CPU | yes |
 | `gemma4-26b-a4b/vision-8k` | 8K | yes, encoder on CPU | yes |
 | `gemma4-12b/vision-16k` | 16K | yes | yes |
@@ -75,10 +77,48 @@ repository or set `HOMELLM_ROOT`.
 Gemma needs `--swa-full` for restored snapshots to be reused. At 32K that overflows 16 GB of
 VRAM, so the 32K profile runs without the disk cache.
 
+Qwen has one profile for both text and images, `vision-28k`, which is also the default.
+An old `qwen4-35b-a3b/28k` default in local settings is mapped to `vision-28k` when loading configuration.
+The CPU image encoder stays loaded while the engine runs; processing text does not unload it.
+Idle sleep is not enabled. llama.cpp's optional `--sleep-idle-seconds` unloads the whole model,
+including its KV cache, and reloads it on the next request.
+
+The Qwen profile uses the model's built-in MTP head for speculative decoding
+(`--spec-type draft-mtp --spec-draft-n-max 1`). On an RTX 5070 Ti this lifts generation from about
+80 to 87-100 tok/s for one user; drafting more than one token was slower, because the experts kept
+on the CPU dominate verification. The draft state is saved and restored with the disk KV cache.
+
 To add a model, add a file to `config/models/`. A profile's `args` are passed to `llama-server`
 unchanged.
 
 ## API
+
+The panel's **Auto** mode loads the model named by each agent request. Set `model` to an ID
+from `/v1/models`, for example `qwen4-35b-a3b/vision-28k`; `auto` itself is not a model ID.
+Bare model IDs and canonical slugs are also accepted. They use that model's configured default
+profile, or its first declared profile. Omitting `model` captures the current profile, or the
+default if none is loaded, when the request arrives.
+
+All chat and call requests share one scheduler. It groups requests for the resident profile,
+then switches to the oldest competing queue. Defaults under `engine.scheduling` are
+`batchSeconds: 120`, `fairnessSeconds: 180`, and `switchIdleSeconds: 5`. New same-model arrivals
+do not reset competing requests' deadlines. A switch waits for the active response and KV save;
+these thresholds are not guaranteed start times. With no competing work, the model stays loaded.
+
+Auto is enabled by `engine.autoLoad` (on in the bundled config) and waits for the first request
+instead of eagerly loading a model. The panel and tray can switch modes and persist that preference.
+Manual Load/Unload disables Auto. Manual mode serves only the loaded profile. Mode changes finish
+the active response and reject queued requests with a retryable service error; clients can retry.
+The panel shows active/next profiles, pending counts and oldest waits. Its chat selector fixes the
+profile for each conversation; use New chat to choose another.
+
+Queue limits retain `gateway.maxQueue` waiting requests plus one active/admitted request.
+`gateway.queueTimeoutSeconds` includes model loading and stops timing out once inference starts.
+Cancelled requests leave the queue, and a failed load fails the affected profile's queued batch.
+Weights must already be downloaded. Streaming requests receive SSE comments while waiting;
+errors after the first comment arrive as an SSE error object followed by `[DONE]`. Non-streaming
+responses retain the existing whitespace keepalive behavior, so clients should also check JSON
+error objects after a long wait. Client timeouts must allow queueing, loading and generation.
 
 The gateway listens on `http://127.0.0.1:8089`. Every request needs
 `Authorization: Bearer <key>`; get the key from **Connection** in the panel.
@@ -117,7 +157,7 @@ Measured on an RTX 5070 Ti, 8.6K prompt tokens, after an engine restart:
 
 | Profile | First prompt | After restore |
 |---|---:|---:|
-| `qwen4-35b-a3b/28k` | 5.8 s | 0.36 s |
+| `qwen4-35b-a3b/28k` (retired text-only profile) | 5.8 s | 0.36 s |
 
 Earlier measurements on the same hardware (4.2K tokens on the 8K profiles): Qwen vision
 3.5 s to 0.32 s, Gemma 26B 1.1 s to 0.17 s, Gemma 12B 16K 2.8 s to 0.06 s. Restoring sessions
@@ -250,7 +290,8 @@ represents the current second.
 | Endpoint | Action |
 |---|---|
 | `GET /admin/status` | Engine, KV cache, tunnel, RAM and VRAM, profiles |
-| `POST /admin/engine/start` `{"profile": "qwen4-35b-a3b/28k"}` | Begin loading |
+| `POST /admin/engine/start` `{"profile": "qwen4-35b-a3b/vision-28k"}` | Enter Manual mode and load the profile after the active response finishes |
+| `POST /admin/engine/auto` `{"enabled": true}` | Toggle Auto scheduling; admin changes affect the running instance |
 | `POST /admin/engine/stop` | Unload |
 | `POST /admin/kv/clear` | Delete all snapshots |
 | `POST /admin/tunnel/start`, `/admin/tunnel/stop` | Control cloudflared |
@@ -261,6 +302,7 @@ represents the current second.
 
 ```powershell
 dotnet test
+node --test tests/ui/format.test.cjs
 ```
 
 The tests use a fake `llama-server` and need no model. `EngineLifecycleTests` start the fake as a

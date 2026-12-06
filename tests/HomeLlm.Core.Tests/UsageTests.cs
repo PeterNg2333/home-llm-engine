@@ -83,6 +83,57 @@ public sealed class UsageTests
     }
 
     [Fact]
+    public void PanelPeriodsCombineModelsUsingLocalCalendarBoundaries()
+    {
+        using var temp = new TempDirectory();
+        using var store = new UsageStore(Path.Combine(temp.Path, "usage.db"));
+        var zone = TimeZoneInfo.CreateCustomTimeZone("Panel", TimeSpan.FromHours(8), "Panel", "Panel");
+        var now = new DateTimeOffset(2026, 12, 9, 2, 0, 0, TimeSpan.FromHours(8));
+        var midnight = new DateTimeOffset(2026, 12, 9, 0, 0, 0, TimeSpan.FromHours(8));
+        var pricing = new ModelPricing { PromptUsdPerMillion = 1m, CompletionUsdPerMillion = 2m, CachedPromptUsdPerMillion = 0.1m };
+        foreach (var (at, model) in new[]
+        {
+            (midnight.AddSeconds(-1), "qwen/28k"),
+            (midnight, "gemma/16k"),
+            (now, "qwen/28k"),
+            (new DateTimeOffset(2026, 12, 7, 0, 0, 0, now.Offset), "gemma/16k"),
+            (new DateTimeOffset(2026, 12, 6, 23, 59, 59, now.Offset), "qwen/28k"),
+            (new DateTimeOffset(2026, 12, 1, 0, 0, 0, now.Offset), "gemma/16k"),
+            (new DateTimeOffset(2026, 11, 30, 23, 59, 59, now.Offset), "qwen/28k"),
+        })
+        {
+            store.Record(new UsageEntry(at, model, "chat", 1000, 500, 100, UsageStore.CalculateCost(pricing, 1000, 500, 100)));
+        }
+
+        var periods = store.SummarizePeriods(now, zone);
+
+        Assert.Equal(2, periods.Today.Requests);
+        Assert.Equal(4, periods.Week.Requests);
+        Assert.Equal(6, periods.Month.Requests);
+        Assert.Equal(2000, periods.Today.PromptTokens);
+        Assert.Equal(1000, periods.Today.CachedTokens);
+        Assert.Equal(200, periods.Today.CompletionTokens);
+        Assert.Equal(0.0015, periods.Today.TotalCost);
+        Assert.Equal(0.0009, periods.Today.CacheSavings);
+        Assert.Equal(2, periods.Today.Models.Count);
+    }
+
+    [Fact]
+    public void PanelWeekCanIncludeThePreviousMonth()
+    {
+        using var temp = new TempDirectory();
+        using var store = new UsageStore(Path.Combine(temp.Path, "usage.db"));
+        var now = new DateTimeOffset(2027, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        store.Record(new UsageEntry(now.AddDays(-1), "qwen/28k", "chat", 10, 0, 5, new TokenCost(1, 0, 0, 0)));
+
+        var periods = store.SummarizePeriods(now, TimeZoneInfo.Utc);
+
+        Assert.Equal(0, periods.Today.Requests);
+        Assert.Equal(1, periods.Week.Requests);
+        Assert.Equal(0, periods.Month.Requests);
+    }
+
+    [Fact]
     public void FormatsPerTokenPricingWithoutScientificNotation()
     {
         var pricing = new ModelPricing

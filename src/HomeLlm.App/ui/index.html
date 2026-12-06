@@ -59,15 +59,15 @@
 
 <div class="app">
   <aside class="rail">
-    <div class="logo" data-tip="HomeLlm"><svg class="i"><use href="#i-leaf"/></svg></div>
-    <nav id="nav">
-      <button data-page="model" data-tip="Model" data-tip-side="right" class="active"><svg class="i"><use href="#i-box"/></svg></button>
-      <button data-page="dashboard" data-tip="Dashboard" data-tip-side="right"><svg class="i"><use href="#i-activity"/></svg></button>
-      <button data-page="resources" data-tip="Resources" data-tip-side="right"><svg class="i"><use href="#i-server"/></svg></button>
-      <button data-page="connection" data-tip="Connection" data-tip-side="right"><svg class="i"><use href="#i-link"/></svg></button>
-      <button data-page="settings" data-tip="Settings" data-tip-side="right"><svg class="i"><use href="#i-settings"/></svg></button>
+    <div class="brand"><div class="logo"><svg class="i"><use href="#i-leaf"/></svg></div><span>HomeLlm<small>Local inference</small></span></div>
+    <nav id="nav" aria-label="Main navigation">
+      <button data-page="model" aria-label="Model" aria-current="page" data-tip="Model" data-tip-side="right" class="active"><svg class="i"><use href="#i-box"/></svg><span>Model</span></button>
+      <button data-page="dashboard" aria-label="Dashboard" data-tip="Dashboard" data-tip-side="right"><svg class="i"><use href="#i-activity"/></svg><span>Dashboard</span></button>
+      <button data-page="resources" aria-label="Resources" data-tip="Resources" data-tip-side="right"><svg class="i"><use href="#i-server"/></svg><span>Resources</span></button>
+      <button data-page="connection" aria-label="Connection" data-tip="Connection" data-tip-side="right"><svg class="i"><use href="#i-link"/></svg><span>Connection</span></button>
+      <button data-page="settings" aria-label="Settings" data-tip="Settings" data-tip-side="right"><svg class="i"><use href="#i-settings"/></svg><span>Settings</span></button>
     </nav>
-    <button class="rail-btn" id="themeBtn" data-tip="Theme" data-tip-side="right"><svg class="i"><use href="#i-moon"/></svg></button>
+    <button class="rail-btn" id="themeBtn" aria-label="Toggle theme" data-tip="Theme" data-tip-side="right"><svg class="i"><use href="#i-moon"/></svg><span>Appearance</span></button>
   </aside>
 
   <div class="main">
@@ -77,11 +77,6 @@
         <button class="active" data-sub="manage"><svg class="i"><use href="#i-box"/></svg>Manage</button>
         <button data-sub="chat"><svg class="i"><use href="#i-chat"/></svg>Chat</button>
       </div>
-      <div class="seg" id="rangeSeg" hidden>
-        <button class="active" data-range="60">1m</button>
-        <button data-range="300">5m</button>
-        <button data-range="900">15m</button>
-      </div>
       <span class="grow"></span>
       <div class="live" id="live" data-tip="Generated tokens per second, now"><svg class="i"><use href="#i-out"/></svg><b id="liveOut">0</b><span>tok/s</span></div>
       <div class="pill" id="statePill"><span class="dot" id="stateDot"></span><span id="stateText">Stopped</span></div>
@@ -90,6 +85,14 @@
     <main id="pages">
       <section class="page active" id="page-model">
         <div id="sub-manage" class="stack">
+          <div class="section-head">
+            <h2>Model switching</h2>
+            <div class="seg" id="engineMode" role="group" aria-label="Model switching mode">
+              <button data-auto="true" aria-pressed="false">Auto</button>
+              <button data-auto="false" aria-pressed="false">Manual</button>
+            </div>
+          </div>
+          <p class="usage-note muted" id="schedulerHint">Loading scheduler status…</p>
           <div class="card hero">
             <div class="hero-main">
               <div class="hero-name" id="heroName">No model loaded</div>
@@ -110,9 +113,14 @@
           <div class="card flush">
             <div class="list" id="profiles"></div>
           </div>
+          <div class="card" id="schedulerCard">
+            <div class="card-h"><svg class="i"><use href="#i-queue"/></svg>Request queue<span class="grow"></span><span class="muted" id="schedulerActive"></span></div>
+            <div class="list compact" id="schedulerRows"></div>
+          </div>
         </div>
 
         <div id="sub-chat" class="chat card flush" hidden>
+          <div class="chat-toolbar"><label for="chatProfile">Model</label><select id="chatProfile" aria-label="Chat model"></select><span class="muted" id="chatRoute">Fixed for this conversation</span></div>
           <div class="chat-log" id="chatLog">
             <div class="empty" id="chatEmpty"><svg class="i xl"><use href="#i-chat"/></svg><span id="chatModel">Load a model to chat</span></div>
           </div>
@@ -128,6 +136,44 @@
       </section>
 
       <section class="page stack" id="page-dashboard">
+        <section class="stack" aria-labelledby="usageTitle">
+          <div class="section-head">
+            <h2 id="usageTitle">Usage <span class="muted">· all models</span></h2>
+            <div class="seg" id="usageSeg" role="group" aria-label="Usage period in local time">
+              <button class="active" data-period="today" aria-pressed="true">Today</button>
+              <button data-period="week" aria-pressed="false">Week</button>
+              <button data-period="month" aria-pressed="false">Month</button>
+            </div>
+          </div>
+          <div class="grid g2">
+            <div class="card cost-card">
+              <div class="tile-k"><svg class="i"><use href="#i-dollar"/></svg>Cloud equivalent<span class="grow"></span><span>HKD</span></div>
+              <div class="cost-value" id="uCost">–</div>
+              <p class="muted">Estimated cost at cloud reference prices</p>
+            </div>
+            <div class="card cost-card">
+              <div class="tile-k"><svg class="i"><use href="#i-db"/></svg>Cache savings<span class="grow"></span><span>HKD</span></div>
+              <div class="cost-value" id="uSaved">–</div>
+              <p class="muted" id="uCacheDetail">Prompt tokens reused from the KV cache</p>
+            </div>
+          </div>
+          <div class="grid g4 usage-stats">
+            <div class="card tile"><div class="tile-k"><svg class="i"><use href="#i-activity"/></svg>Requests</div><div class="tile-v" id="uReq">–</div></div>
+            <div class="card tile"><div class="tile-k"><svg class="i"><use href="#i-in"/></svg>Input tokens</div><div class="tile-v" id="uIn">–</div></div>
+            <div class="card tile"><div class="tile-k"><svg class="i"><use href="#i-out"/></svg>Output tokens</div><div class="tile-v" id="uOut">–</div></div>
+            <div class="card tile"><div class="tile-k"><svg class="i"><use href="#i-db"/></svg>Cache hit</div><div class="tile-v"><span id="uHit">–</span><small>%</small></div></div>
+          </div>
+          <p class="usage-note muted">Calendar periods use local time; weeks start Monday. Estimates use 1 USD = 7.80 HKD.</p>
+          <p class="empty-note muted" id="usageEmpty" hidden role="status">No requests today.</p>
+        </section>
+        <div class="section-head traffic-head">
+          <h2>Live traffic</h2>
+          <div class="seg" id="rangeSeg" role="group" aria-label="Traffic chart range">
+            <button class="active" data-range="60" aria-pressed="true">1m</button>
+            <button data-range="300" aria-pressed="false">5m</button>
+            <button data-range="900" aria-pressed="false">15m</button>
+          </div>
+        </div>
         <div class="grid g5">
           <div class="card tile" data-tip="Prompt tokens evaluated per second (cache hits excluded)"><div class="tile-k"><svg class="i c-in"><use href="#i-in"/></svg>In</div><div class="tile-v"><span id="kIn">0</span><small>tok/s</small></div></div>
           <div class="card tile" data-tip="Tokens generated per second"><div class="tile-k"><svg class="i c-out"><use href="#i-out"/></svg>Out</div><div class="tile-v"><span id="kOut">0</span><small>tok/s</small></div></div>
@@ -139,11 +185,14 @@
           <div class="card"><div class="card-h"><svg class="i c-in"><use href="#i-in"/></svg>In<span class="grow"></span><span class="muted mono" id="inSum"></span></div><div class="chart" id="inChart"></div></div>
           <div class="card"><div class="card-h"><svg class="i c-out"><use href="#i-out"/></svg>Out<span class="grow"></span><span class="muted mono" id="outSum"></span></div><div class="chart" id="outChart"></div></div>
         </div>
-        <div class="card flush">
+        <div class="card flush request-card">
+          <h2 class="card-title">Recent requests</h2>
+          <div class="table-frame" tabindex="0" role="region" aria-label="Recent requests">
           <table class="table">
             <thead><tr><th></th><th>Time</th><th>Endpoint</th><th>Session</th><th class="num" data-tip="Prompt tokens">In</th><th class="num" data-tip="Prompt tokens served from the KV cache">Cached</th><th class="num" data-tip="Generated tokens">Out</th><th class="num" data-tip="Time to first token">TTFT</th><th class="num">tok/s</th></tr></thead>
             <tbody id="reqRows"></tbody>
           </table>
+          </div>
         </div>
       </section>
 
@@ -240,6 +289,7 @@
 </div>
 <div class="tip" id="tip"></div>
 <div class="toast" id="toast"></div>
+<script src="format.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

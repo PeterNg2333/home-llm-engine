@@ -1,4 +1,5 @@
 using HomeLlm.Core.Gateway;
+using HomeLlm.Core.Records;
 
 namespace HomeLlm.App;
 
@@ -10,13 +11,13 @@ static class UiSnapshot
         var engine = status.Engine;
         var traffic = service.Traffic.Snapshot();
         var loaded = engine.Profile is { } reference ? config.Profiles.FirstOrDefault(p => p.Reference == reference) : null;
-        var midnight = new DateTimeOffset(DateTime.Today).ToUnixTimeSeconds();
-        var today = service.Usage.Summarize(startTimeSeconds: midnight);
+        var usage = service.Usage.SummarizePeriods();
         var inSlot = service.Engine.KvInSlot;
         var now = DateTime.UtcNow;
         return new
         {
             type = "status",
+            status.Scheduler,
             engine = new
             {
                 state = engine.State.ToString(),
@@ -81,14 +82,12 @@ static class UiSnapshot
                 r.TotalMs,
                 tps = r.GenTps,
             }),
-            today = new
+            today = Totals(usage.Today),
+            usage = new
             {
-                today.Requests,
-                prompt = today.PromptTokens,
-                cached = today.CachedTokens,
-                completion = today.CompletionTokens,
-                savings = today.CacheSavings,
-                cost = today.TotalCost,
+                today = Totals(usage.Today),
+                week = Totals(usage.Week),
+                month = Totals(usage.Month),
             },
             settings = new
             {
@@ -103,4 +102,14 @@ static class UiSnapshot
             },
         };
     }
+
+    static object Totals(UsageSummary summary) => new
+    {
+        summary.Requests,
+        prompt = summary.PromptTokens,
+        cached = summary.CachedTokens,
+        completion = summary.CompletionTokens,
+        savings = summary.CacheSavings,
+        cost = summary.TotalCost,
+    };
 }
