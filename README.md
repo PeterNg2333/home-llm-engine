@@ -30,15 +30,15 @@ src/
     Engine/                llama-server lifecycle, crash restarts, single-slot queue
     KvCache/               per-session snapshots on disk, LRU size cap
     Gateway/               gateway (:8089) and admin (:8090) endpoints
-    Records/               SQLite records, sampler, report
+    Records/               SQLite records, sampler
     Processes/             child processes, job object, RAM and VRAM
     Tunnel/                cloudflared
   HomeLlm.App/             tray app and panel (HomeLlm.exe)
-  HomeLlm.Cli/             command line (homellm.exe), soak test
 tests/
   HomeLlm.Core.Tests/
   FakeLlamaServer/         stand-in llama-server for lifecycle tests
 data/                      untracked: models, runtime, kvcache, logs, state, homellm.db
+dist/                      untracked: the published HomeLlm.exe
 ```
 
 A profile is named `<model>/<profile>`, for example `qwen4-35b-a3b/28k`.
@@ -46,26 +46,16 @@ A profile is named `<model>/<profile>`, for example `qwen4-35b-a3b/28k`.
 ## Quick start
 
 ```powershell
-dotnet build -c Release
-dotnet run --project src/HomeLlm.Cli -c Release -- download qwen4-35b-a3b/28k
-dotnet run --project src/HomeLlm.App -c Release
+dotnet publish src/HomeLlm.App -c Release -o dist
 ```
 
-In the panel, pick a profile and press **Load**. Closing the window keeps it running in the
-system tray; use **Quit** or the tray menu to stop everything.
+This builds one file, `dist/HomeLlm.exe`; it needs the .NET 10 Desktop and ASP.NET Core runtimes.
+Double-click it, pick a profile, press **Download**, then **Load**. Closing the window keeps it
+running in the system tray; use **Quit** or the tray menu to stop everything. Quit the app before
+publishing again, because Windows locks the running exe.
 
-Without the UI:
-
-```powershell
-homellm serve qwen4-35b-a3b/28k       # foreground service, Ctrl+C to stop
-homellm status
-homellm call "Explain KV cache in two sentences" --session demo
-homellm start gemma4-12b/vision-16k   # works against the app or serve
-homellm stop
-homellm shutdown
-```
-
-`homellm profiles` lists every profile and whether its files are downloaded.
+The exe finds `config/app.json` by walking up from its own folder, so keep `dist/` inside the
+repository or set `HOMELLM_ROOT`.
 
 ## Profiles
 
@@ -86,7 +76,7 @@ unchanged.
 ## API
 
 The gateway listens on `http://127.0.0.1:8089`. Every request needs
-`Authorization: Bearer <key>`; get the key with `homellm key` or **Copy API key** in the panel.
+`Authorization: Bearer <key>`; get the key with **Copy API key** in the panel.
 
 | Endpoint | Use |
 |---|---|
@@ -132,7 +122,7 @@ that contain images has not been measured.
 
 ### Records
 
-While the app or `homellm serve` runs, it records to a local SQLite database, `data/homellm.db`
+While the app runs, it records to a local SQLite database, `data/homellm.db`
 (rows older than `records.keepDays` are deleted):
 
 | Table | When | Main columns |
@@ -144,29 +134,6 @@ While the app or `homellm serve` runs, it records to a local SQLite database, `d
 Times are Unix milliseconds in the `at` column. Prompts and outputs are never recorded; a session
 id is stored as an 8-character hash. A `start` without a preceding `stop` means the host itself
 was killed or crashed. Any SQLite tool can open the file while the app runs.
-
-```powershell
-homellm report              # last 24 hours
-homellm report --hours 72
-homellm report --all
-```
-
-The report shows unclean exits, crashes and load retries, latency and generation speed per
-endpoint (first tenth vs last tenth of requests), cache hits, error counts, memory drift (first
-hour vs last hour) and gaps in the samples (sleep, hang or app closed).
-
-### Soak test
-
-```powershell
-homellm start qwen4-35b-a3b/28k
-homellm soak --hours 8                 # Ctrl+C to stop early
-homellm soak --hours 8 --workers 2     # also exercises the request queue
-homellm report --hours 8
-```
-
-The soak sends a mix of one-shot calls, one-shot calls on three sessions with a long shared
-system prompt (exercises KV save and restore), and two-turn streaming agent requests with a tool
-call. It backs off on 503 or 429 and keeps going through engine restarts.
 
 ## Tailscale (private access, no domain)
 
@@ -194,9 +161,7 @@ its own `100.x` address over IPv4 while Surfshark runs; remote clients are unaff
 
 ## Cloudflare Tunnel
 
-```powershell
-homellm download --cloudflared
-```
+Put `cloudflared.exe` in `data/runtime/cloudflared/` or on `PATH`.
 
 **Named tunnel** (your own domain, recommended):
 
@@ -250,7 +215,7 @@ Put machine-specific settings in `config/local.json`; it is merged over `config/
 
 ## Admin API
 
-`http://127.0.0.1:8090`, bearer token in `data/state/admin_token`. Used by `homellm`.
+`http://127.0.0.1:8090`, bearer token in `data/state/admin_token`. For scripts; the panel does not need it.
 
 | Endpoint | Action |
 |---|---|

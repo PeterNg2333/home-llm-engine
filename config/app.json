@@ -44,12 +44,7 @@
   },
   "tunnel": {
     "mode": "named",
-    "hostname": "",
-    "binary": {
-      "name": "cloudflared.exe",
-      "url": "https://github.com/cloudflare/cloudflared/releases/download/2026.12.0/cloudflared-windows-amd64.exe",
-      "sha256": "d0e5ea55d46d0d28e5b55029f5a960b08751594634eb75e43652aeeb0082bcba"
-    }
+    "hostname": ""
   },
   "download": {
     "parallelFiles": 4

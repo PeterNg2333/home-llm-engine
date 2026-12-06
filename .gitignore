@@ -3,7 +3,7 @@ obj/
 .vs/
 *.user
 TestResults/
-publish/
+dist/
 
 data/
 config/local.json

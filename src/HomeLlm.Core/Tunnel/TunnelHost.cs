@@ -96,7 +96,7 @@ public sealed partial class TunnelHost : IDisposable
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             .Select(dir => Path.Combine(dir, "cloudflared.exe"))
             .FirstOrDefault(File.Exists);
-        return found ?? throw new InvalidOperationException("cloudflared not found; run: homellm download --cloudflared");
+        return found ?? throw new InvalidOperationException($"cloudflared.exe not found in {Path.GetDirectoryName(config.CloudflaredPath)} or on PATH");
     }
 
     string? Token()

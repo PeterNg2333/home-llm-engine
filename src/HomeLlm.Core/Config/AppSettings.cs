@@ -71,7 +71,6 @@ public sealed record TunnelSettings
 {
     public string Mode { get; init; } = "named";
     public string Hostname { get; init; } = "";
-    public RemoteFile Binary { get; init; } = new();
 }
 
 public sealed record DownloadSettings

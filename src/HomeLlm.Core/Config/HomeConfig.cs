@@ -39,7 +39,7 @@ public sealed class HomeConfig
     public string StateDir => Path.Combine(DataDir, "state");
     public string DatabasePath => Path.Combine(DataDir, "homellm.db");
     public string ServerPath => Path.Combine(RuntimeDir, App.Runtime.Tag, App.Runtime.Server);
-    public string CloudflaredPath => Path.Combine(RuntimeDir, "cloudflared", App.Tunnel.Binary.Name);
+    public string CloudflaredPath => Path.Combine(RuntimeDir, "cloudflared", "cloudflared.exe");
 
     public IEnumerable<ProfileRef> Profiles =>
         Models.Values.SelectMany(model => model.Profiles.Select(p => new ProfileRef(model, p.Key, p.Value)));

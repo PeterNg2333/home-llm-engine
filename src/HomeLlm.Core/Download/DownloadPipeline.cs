@@ -18,11 +18,6 @@ public sealed class DownloadPipeline(HomeConfig config, Downloader downloader)
         }
     }
 
-    public Task CloudflaredAsync(CancellationToken ct)
-    {
-        var binary = config.App.Tunnel.Binary;
-        return downloader.FetchAsync(binary.Url, config.CloudflaredPath, binary.Sha256, ct);
-    }
 
     public async Task TargetAsync(string target, CancellationToken ct)
     {

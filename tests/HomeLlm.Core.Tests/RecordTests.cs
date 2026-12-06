@@ -53,32 +53,4 @@ public sealed class RecordTests
         Assert.False(RecordStore.None.Enabled);
     }
 
-    [Fact]
-    public void ReportFlagsUncleanExitsCrashesAndMemoryDrift()
-    {
-        var at = new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.FromHours(8));
-        var set = new RecordSet(
-            [
-                new EventRecord { At = at, Type = "start" },
-                new EventRecord { At = at.AddMinutes(1), Type = "ready", Data = "{\"seconds\":40,\"attempt\":2}" },
-                new EventRecord { At = at.AddMinutes(5), Type = "crash", Data = "{\"code\":-1,\"action\":\"restart\"}" },
-                new EventRecord { At = at.AddMinutes(181), Type = "start" },
-            ],
-            [
-                new RequestRecord { At = at.AddMinutes(3), Endpoint = "call", Status = 200, TotalMs = 1500, Cache = "restored", PromptMs = 300 },
-                new RequestRecord { At = at.AddMinutes(4), Endpoint = "chat", Stream = true, Status = 503, Error = "Engine is restarting" },
-            ],
-            [
-                new SampleRecord { At = at.AddMinutes(2), State = "ready", HostPrivateMib = 20 },
-                new SampleRecord { At = at.AddMinutes(180), State = "ready", HostPrivateMib = 60 },
-            ]);
-        var report = RecordReport.Build(set, TimeSpan.FromMinutes(1));
-        Assert.Contains("ended without a clean stop 1", report);
-        Assert.Contains("crashes 1", report);
-        Assert.Contains("retried 1", report);
-        Assert.Contains("errors 503x1", report);
-        Assert.Contains("restored 1", report);
-        Assert.Matches(@"host private MiB\s+20\.0 -> 60\.0", report);
-        Assert.Contains("Gaps      1 gaps", report);
-    }
 }
