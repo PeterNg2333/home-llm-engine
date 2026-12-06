@@ -22,7 +22,11 @@ public sealed class GatewayTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        config = TestConfig.Create(temp.Path, app => app["gateway"]!["keepAliveSeconds"] = 0.1);
+        config = TestConfig.Create(temp.Path, app =>
+        {
+            app["gateway"]!["keepAliveSeconds"] = 0.1;
+            app["records"]!["enabled"] = true;
+        });
         llama = await FakeLlama.StartAsync();
         engine = new EngineHost(config);
         var store = new KvStore(config.KvCacheDir, 1, "test");

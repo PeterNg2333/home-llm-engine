@@ -24,13 +24,15 @@ sealed class PanelForm : Form
     readonly Label engineRam = NewLabel();
     readonly Label kvText = NewLabel();
     readonly Button kvClear = NewButton("Clear");
-    readonly Label tunnelText = NewLabel();
-    readonly Button tunnelToggle = NewButton("Start tunnel");
+    readonly Label tailscaleText = NewLabel();
+    readonly Button tailscaleToggle = NewButton("Start serve");
+    readonly Button tailscaleCopy = NewButton("Copy URL");
     readonly Label gatewayText = NewLabel();
     readonly CheckBox startWithWindows = new() { Text = "Start with Windows", AutoSize = true, Anchor = AnchorStyles.Left };
     CancellationTokenSource? downloading;
     string? downloadMessage;
     ServiceStatus? last;
+    bool tailscaleBusy;
     bool allowClose;
 
     public PanelForm(HomeLlmService service, Func<Task> exit)
@@ -69,7 +71,9 @@ sealed class PanelForm : Form
             (NewLabel("VRAM"), 1), (vram, 1), (vramText, 1),
             (NewLabel("Model process"), 1), (engineRam, 2))));
         root.Controls.Add(Section("KV cache", Grid(2, (kvText, 1), (kvClear, 1))));
-        root.Controls.Add(Section("Cloudflare Tunnel", Grid(2, (tunnelText, 1), (tunnelToggle, 1))));
+        root.Controls.Add(Section("Tailscale", Grid(2,
+            (tailscaleText, 2),
+            (tailscaleToggle, 1), (tailscaleCopy, 1))));
         var copyUrl = NewButton("Copy URL");
         var copyKey = NewButton("Copy API key");
         var openLogs = NewButton("Open logs");
@@ -88,7 +92,14 @@ sealed class PanelForm : Form
         };
         download.Click += async (_, _) => await DownloadAsync();
         kvClear.Click += (_, _) => Try(service.Engine.ClearKvCache);
-        tunnelToggle.Click += (_, _) => ToggleTunnel();
+        tailscaleToggle.Click += async (_, _) => await ToggleTailscaleAsync();
+        tailscaleCopy.Click += (_, _) =>
+        {
+            if (last?.Tailscale.Url is { } url)
+            {
+                Clipboard.SetText(url);
+            }
+        };
         copyUrl.Click += (_, _) => Clipboard.SetText(last?.GatewayUrl ?? $"http://127.0.0.1:{service.GatewayPort}/v1");
         copyKey.Click += (_, _) => Clipboard.SetText(service.Config.Secret("api_key"));
         openLogs.Click += (_, _) =>
@@ -117,15 +128,45 @@ sealed class PanelForm : Form
         }
     }
 
-    public void ToggleTunnel()
+    public async Task ToggleTailscaleAsync()
     {
-        if (service.Tunnel.Status().Running)
+        if (tailscaleBusy)
         {
-            service.Tunnel.Stop();
+            return;
         }
-        else
+        tailscaleBusy = true;
+        UpdateButtons();
+        try
         {
-            Try(service.Tunnel.Start);
+            var serving = last?.Tailscale.Serving ?? await Task.Run(() => service.Tailscale.Status(refresh: true).Serving);
+            await Task.Run(() =>
+            {
+                if (serving)
+                {
+                    service.Tailscale.Stop();
+                }
+                else
+                {
+                    service.Tailscale.Start();
+                }
+            });
+            var status = await Task.Run(service.Status);
+            if (!IsDisposed)
+            {
+                Apply(status);
+            }
+        }
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException or IOException or System.ComponentModel.Win32Exception)
+        {
+            MessageBox.Show(this, error.Message, "HomeLlm", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            tailscaleBusy = false;
+            if (!IsDisposed)
+            {
+                UpdateButtons();
+            }
         }
     }
 
@@ -158,9 +199,15 @@ sealed class PanelForm : Form
         kvText.Text = $"{kv.Sessions} session{(kv.Sessions == 1 ? "" : "s")}, {kv.UsedGib:0.00} of {kv.MaxGib:0.##} GiB"
             + (engine.LastCache is { } cache ? $", last: {cache}" : "");
 
-        var tunnel = status.Tunnel;
-        tunnelText.Text = tunnel.Error ?? (tunnel.Running ? $"Running ({tunnel.Mode}) {tunnel.Url}" : $"Stopped ({tunnel.Mode})");
-        tunnelToggle.Text = tunnel.Running ? "Stop tunnel" : "Start tunnel";
+        var ts = status.Tailscale;
+        tailscaleText.Text = ts.Error ?? (!ts.Installed
+            ? "Tailscale not found"
+            : !ts.Connected
+                ? "Disconnected"
+                : ts.Serving
+                    ? $"Serving {ts.Url}"
+                    : ts.Ip is { } ip ? $"Stopped ({ip})" : "Stopped");
+        tailscaleToggle.Text = ts.Serving ? "Stop serve" : "Start serve";
         gatewayText.Text = $"{status.GatewayUrl}    queued: {engine.Queued}";
         UpdateButtons();
     }
@@ -233,6 +280,9 @@ sealed class PanelForm : Form
         load.Enabled = state is EngineState.Stopped or EngineState.Failed && downloaded && downloading is null;
         unload.Enabled = state is not EngineState.Stopped;
         download.Enabled = downloading is not null || !downloaded;
+        var ts = last?.Tailscale;
+        tailscaleToggle.Enabled = !tailscaleBusy && ts is { Installed: true, Connected: true };
+        tailscaleCopy.Enabled = ts?.Url is not null;
     }
 
     void Try(Action action)

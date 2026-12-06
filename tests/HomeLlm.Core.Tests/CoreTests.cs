@@ -5,6 +5,7 @@ using HomeLlm.Core.Download;
 using HomeLlm.Core.Engine;
 using HomeLlm.Core.Gateway;
 using HomeLlm.Core.KvCache;
+using HomeLlm.Core.Tunnel;
 
 namespace HomeLlm.Core.Tests;
 
@@ -48,7 +49,7 @@ public sealed class ConfigTests
         using var temp = new TempDirectory();
         var config = TestConfig.Create(temp.Path);
         var (_, text) = EngineHost.Command(config, config.Profile("qwen4-35b-a3b/28k"), null);
-        var (_, vision) = EngineHost.Command(config, config.Profile("qwen4-35b-a3b/vision-8k"), "kv");
+        var (_, vision) = EngineHost.Command(config, config.Profile("qwen4-35b-a3b/vision-28k"), "kv");
         Assert.DoesNotContain("--mmproj", text);
         Assert.DoesNotContain("--slot-save-path", text);
         Assert.Contains("--mmproj", vision);
@@ -168,5 +169,42 @@ public sealed class DownloadTests
             new Config.FileSet { Repo = "org/repo", Revision = "abc" },
             new Config.ModelFile { Path = "dir/a b.gguf" });
         Assert.Equal("https://huggingface.co/org/repo/resolve/abc/dir/a%20b.gguf", url);
+    }
+}
+
+public sealed class TailscaleTests
+{
+    [Fact]
+    public void ParsesServingStatusWithIpv4Preference()
+    {
+        var status = TailscaleHost.ParseStatus(
+            """{"BackendState":"Running","TailscaleIPs":["fd7a::1","100.115.126.1"],"Self":{"Online":true,"DNSName":"homellm.tail32d062.ts.net."}}""",
+            """{"TCP":{"8089":{"TCPForward":"127.0.0.1:8089"}}}""",
+            8089);
+        Assert.True(status.Installed);
+        Assert.True(status.Connected);
+        Assert.True(status.Serving);
+        Assert.Equal("100.115.126.1", status.Ip);
+        Assert.Equal("homellm.tail32d062.ts.net", status.DnsName);
+        Assert.Equal("http://100.115.126.1:8089/v1", status.Url);
+    }
+
+    [Fact]
+    public void ParsesStoppedAndDisconnectedStates()
+    {
+        var stopped = TailscaleHost.ParseStatus(
+            """{"BackendState":"Running","TailscaleIPs":["100.115.126.1"],"Self":{"Online":true,"DNSName":"homellm.tail32d062.ts.net."}}""",
+            """{}""",
+            8089);
+        Assert.True(stopped.Connected);
+        Assert.False(stopped.Serving);
+        Assert.Null(stopped.Url);
+
+        var offline = TailscaleHost.ParseStatus(
+            """{"BackendState":"Stopped","TailscaleIPs":["100.115.126.1"],"Self":{"Online":false}}""",
+            """{"TCP":{"8089":{"TCPForward":"127.0.0.1:8089"}}}""",
+            8089);
+        Assert.False(offline.Connected);
+        Assert.Null(offline.Url);
     }
 }

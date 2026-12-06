@@ -84,8 +84,12 @@ sealed class TrayContext : ApplicationContext
         }
         menu.Items.Add(load);
         menu.Items.Add("Unload model", null, async (_, _) => await service.Engine.StopAsync());
-        var tunnelRunning = status?.Tunnel.Running == true;
-        menu.Items.Add(tunnelRunning ? "Stop tunnel" : "Start tunnel", null, (_, _) => panel.ToggleTunnel());
+        var tailscaleServing = status?.Tailscale.Serving == true;
+        var tailscaleItem = new ToolStripMenuItem(tailscaleServing ? "Stop Tailscale" : "Start Tailscale", null, async (_, _) => await panel.ToggleTailscaleAsync())
+        {
+            Enabled = status?.Tailscale is { Installed: true, Connected: true },
+        };
+        menu.Items.Add(tailscaleItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, async (_, _) => await ExitAsync());
     }

@@ -34,6 +34,12 @@ sealed class AdminEndpoints(HomeLlmService service, CancellationTokenSource shut
             case "/admin/tunnel/stop":
                 service.Tunnel.Stop();
                 break;
+            case "/admin/tailscale/start":
+                service.Tailscale.Start();
+                break;
+            case "/admin/tailscale/stop":
+                service.Tailscale.Stop();
+                break;
             case "/admin/shutdown":
                 await HttpHost.WriteJson(context, 200, new { ok = true });
                 shutdown.Cancel();

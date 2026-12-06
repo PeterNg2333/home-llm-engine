@@ -9,7 +9,7 @@ Run a local LLM on one Windows PC and call it from your own apps and devices.
 - **Disk KV cache**: each session's prompt state is saved to disk under a size cap and survives
   engine restarts.
 - **Cloudflare Tunnel**: optional, and only ever points at the authenticated gateway.
-- **Tray app**: WinForms panel to load models, watch RAM and VRAM, manage the KV cache and tunnel.
+- **Tray app**: WinForms panel to load models, watch RAM and VRAM, manage the KV cache and Tailscale serve.
 
 ## Requirements
 
@@ -62,7 +62,7 @@ repository or set `HOMELLM_ROOT`.
 | Profile | Context | Vision | Disk KV cache |
 |---|---:|---|---|
 | `qwen4-35b-a3b/28k` | 28K | no | yes |
-| `qwen4-35b-a3b/vision-8k` | 8K | yes, encoder on CPU | yes |
+| `qwen4-35b-a3b/vision-28k` | 28K | yes, encoder on CPU | yes |
 | `gemma4-26b-a4b/vision-8k` | 8K | yes, encoder on CPU | yes |
 | `gemma4-12b/vision-16k` | 16K | yes | yes |
 | `gemma4-12b/vision-32k` | 32K | yes | no |
@@ -122,8 +122,8 @@ that contain images has not been measured.
 
 ### Records
 
-While the app runs, it records to a local SQLite database, `data/homellm.db`
-(rows older than `records.keepDays` are deleted):
+When `records.enabled` is `true` (off by default in `config/app.json`), the app records to a local
+SQLite database, `data/homellm.db` (rows older than `records.keepDays` are deleted):
 
 | Table | When | Main columns |
 |---|---|---|
@@ -224,6 +224,7 @@ Put machine-specific settings in `config/local.json`; it is merged over `config/
 | `POST /admin/engine/stop` | Unload |
 | `POST /admin/kv/clear` | Delete all snapshots |
 | `POST /admin/tunnel/start`, `/admin/tunnel/stop` | Control cloudflared |
+| `POST /admin/tailscale/start`, `/admin/tailscale/stop` | Control Tailscale TCP serve |
 | `POST /admin/shutdown` | Stop everything |
 
 ## Tests

@@ -53,7 +53,7 @@
     "keep": 10
   },
   "records": {
-    "enabled": true,
+    "enabled": false,
     "sampleSeconds": 60,
     "keepDays": 30
   }

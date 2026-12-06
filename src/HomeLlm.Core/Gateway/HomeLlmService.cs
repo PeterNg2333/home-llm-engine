@@ -15,6 +15,7 @@ public sealed record ProfileStatus(string Reference, string Description, bool Do
 public sealed record ServiceStatus(
     EngineStatus Engine,
     TunnelStatus Tunnel,
+    TailscaleStatus Tailscale,
     IReadOnlyList<ProfileStatus> Profiles,
     string GatewayUrl,
     SystemStatus System);
@@ -33,6 +34,7 @@ public sealed class HomeLlmService : IAsyncDisposable
         Config = config;
         Engine = engine;
         Tunnel = tunnel;
+        Tailscale = new TailscaleHost(() => GatewayPort > 0 ? GatewayPort : Config.App.Gateway.Port);
         Records = new RecordStore(config.DatabasePath, config.App.Records.KeepDays, config.App.Records.Enabled);
         engine.Recorded += Records.Event;
         sampler = new Sampler(engine, tunnel, Records);
@@ -44,6 +46,7 @@ public sealed class HomeLlmService : IAsyncDisposable
     public HomeConfig Config { get; }
     public EngineHost Engine { get; }
     public TunnelHost Tunnel { get; }
+    public TailscaleHost Tailscale { get; }
     public RecordStore Records { get; }
     public int GatewayPort { get; private set; }
     public int AdminPort { get; private set; }
@@ -83,6 +86,7 @@ public sealed class HomeLlmService : IAsyncDisposable
         return new ServiceStatus(
             Engine.Status(),
             Tunnel.Status(),
+            Tailscale.Status(),
             profiles,
             $"http://127.0.0.1:{GatewayPort}/v1",
             new SystemStatus(ram.UsedGib, ram.TotalGib, SystemInfo.Gpu()));
