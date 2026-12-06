@@ -4,7 +4,7 @@ Updated 2026-12-06.
 
 ## State
 
-- .NET 10 solution `HomeLlm.slnx`: `HomeLlm.Core`, `HomeLlm.App` (WinForms tray app, published as one file `dist/HomeLlm.exe`), tests and a fake `llama-server`.
+- .NET 10 solution `HomeLlm.slnx`: `HomeLlm.Core`, `HomeLlm.App` (WinForms tray app, published as one file `dist/HomeLlm.exe`), tests and a fake `llama-server`. Re-launching `HomeLlm.exe` wakes and focuses the existing panel (auto-restarting if the old instance does not respond); `--restart` and the tray **Restart** menu item force a clean restart.
 - The engine is llama.cpp `llama-server` (C++/CUDA) run as a child process; there is no Python.
 - Records (requests, samples, engine events) go to SQLite at `data/homellm.db` when `records.enabled` is `true` (off by default in `config/app.json`); open it with any SQLite tool.
 - Token and relative cloud cost counters are always recorded to SQLite at `data/usage.db` (independent of `records.enabled`) and served via `GET /v1/usage` and `GET /v1/key`. Supported models/profiles with OpenAI + OpenRouter metadata and cloud reference pricing (`config/models/*.json`) are served via `GET /v1/models` and `GET /v1/models/{id}` even while the engine is stopped.

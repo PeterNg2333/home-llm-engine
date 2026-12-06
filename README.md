@@ -51,8 +51,10 @@ dotnet publish src/HomeLlm.App -c Release -o dist
 
 This builds one file, `dist/HomeLlm.exe`; it needs the .NET 10 Desktop and ASP.NET Core runtimes.
 Double-click it, pick a profile, press **Download**, then **Load**. Closing the window keeps it
-running in the system tray; use **Quit** or the tray menu to stop everything. Quit the app before
-publishing again, because Windows locks the running exe.
+running in the system tray; double-clicking `HomeLlm.exe` again brings the panel back to the front
+(or automatically restarts the app if the existing instance is unresponsive; pass `--restart` or
+use **Restart** in the tray menu to force a restart). Use **Quit** or the tray menu to stop
+everything. Quit the app before publishing again, because Windows locks the running exe.
 
 The exe finds `config/app.json` by walking up from its own folder, so keep `dist/` inside the
 repository or set `HOMELLM_ROOT`.

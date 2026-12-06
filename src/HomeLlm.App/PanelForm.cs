@@ -117,6 +117,8 @@ sealed class PanelForm : Form
     {
         Show();
         WindowState = FormWindowState.Normal;
+        TopMost = true;
+        TopMost = false;
         Activate();
     }
 

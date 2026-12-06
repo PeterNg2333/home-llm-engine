@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using HomeLlm.Core.Engine;
 using HomeLlm.Core.Gateway;
 
@@ -9,11 +10,14 @@ sealed class TrayContext : ApplicationContext
     readonly NotifyIcon tray;
     readonly PanelForm panel;
     readonly System.Windows.Forms.Timer timer = new() { Interval = 2000 };
+    readonly EventWaitHandle showEvent;
+    readonly EventWaitHandle shownEvent;
+    readonly RegisteredWaitHandle showRegistration;
     ServiceStatus? status;
     bool refreshing;
     bool exiting;
 
-    public TrayContext(HomeLlmService service, bool showPanel)
+    public TrayContext(HomeLlmService service, bool showPanel, string showEventName, string shownEventName)
     {
         this.service = service;
         panel = new PanelForm(service, ExitAsync);
@@ -36,6 +40,14 @@ sealed class TrayContext : ApplicationContext
         timer.Start();
         var ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         service.ShutdownRequested.Register(() => ui.Post(async _ => await ExitAsync(), null));
+        showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, showEventName);
+        shownEvent = new EventWaitHandle(false, EventResetMode.AutoReset, shownEventName);
+        showRegistration = ThreadPool.RegisterWaitForSingleObject(
+            showEvent,
+            (_, _) => ui.Post(_ => OnShowRequested(), null),
+            null,
+            Timeout.Infinite,
+            executeOnlyOnce: false);
         if (service.Config.App.Engine.AutoStart)
         {
             panel.Load(service.Config.App.Engine.DefaultProfile);
@@ -45,6 +57,20 @@ sealed class TrayContext : ApplicationContext
             panel.ShowPanel();
         }
         _ = RefreshAsync();
+    }
+
+    void OnShowRequested()
+    {
+        if (exiting)
+        {
+            return;
+        }
+        tray.Visible = true;
+        panel.ShowPanel();
+        if (panel.Visible)
+        {
+            shownEvent.Set();
+        }
     }
 
     async Task RefreshAsync()
@@ -91,7 +117,17 @@ sealed class TrayContext : ApplicationContext
         };
         menu.Items.Add(tailscaleItem);
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Restart", null, (_, _) => RestartApp());
         menu.Items.Add("Exit", null, async (_, _) => await ExitAsync());
+    }
+
+    void RestartApp()
+    {
+        if (exiting || Environment.ProcessPath is not { Length: > 0 } exe)
+        {
+            return;
+        }
+        Process.Start(new ProcessStartInfo(exe, "--restart") { UseShellExecute = false });
     }
 
     async Task ExitAsync()
@@ -101,6 +137,9 @@ sealed class TrayContext : ApplicationContext
             return;
         }
         exiting = true;
+        showRegistration.Unregister(null);
+        showEvent.Dispose();
+        shownEvent.Dispose();
         timer.Stop();
         tray.Visible = false;
         panel.Hide();
