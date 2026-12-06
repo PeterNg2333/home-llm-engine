@@ -211,11 +211,11 @@ sealed class PanelForm : Form
                     downloading?.Cancel();
                     break;
                 case "kvClear":
-                    service.Engine.ClearKvCache();
+                    await service.Engine.ClearKvCacheAsync();
                     await RefreshAsync();
                     break;
                 case "kvDrop":
-                    service.Engine.DropKv(message!["id"]!.GetValue<string>());
+                    await service.Engine.DropKvAsync(message!["id"]!.GetValue<string>());
                     await RefreshAsync();
                     break;
                 case "tailscale":

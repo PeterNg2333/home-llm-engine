@@ -29,6 +29,7 @@
     "stopGraceSeconds": 60
   },
   "gateway": {
+    "systemPromptFile": "config/prompts/private.txt",
     "port": 8089,
     "maxQueue": 8,
     "queueTimeoutSeconds": 600,

@@ -26,7 +26,7 @@ sealed class AdminEndpoints(HomeLlmService service, CancellationTokenSource shut
                 await service.Engine.StopAsync();
                 break;
             case "/admin/kv/clear":
-                service.Engine.ClearKvCache();
+                await service.Engine.ClearKvCacheAsync(context.RequestAborted);
                 break;
             case "/admin/tunnel/start":
                 service.Tunnel.Start();

@@ -24,11 +24,15 @@ public sealed class HomeConfig
         Root = root;
         App = app;
         Models = models;
+        SystemPrompt = app.Gateway.SystemPromptFile is { Length: > 0 } file
+            ? File.ReadAllText(Resolve(file)).Trim()
+            : null;
     }
 
     public string Root { get; }
     public AppSettings App { get; }
     public IReadOnlyDictionary<string, ModelSpec> Models { get; }
+    public string? SystemPrompt { get; }
 
     public string DataDir => Resolve(App.Paths.Data);
     public string ModelsDir => App.Paths.Models is { } models ? Resolve(models) : Path.Combine(DataDir, "models");

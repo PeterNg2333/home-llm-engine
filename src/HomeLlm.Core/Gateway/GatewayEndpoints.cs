@@ -360,6 +360,7 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
             }, context.RequestAborted));
             return;
         }
+        body["timings_per_token"] = true;
         await engine.UseSlotAsync(session, async slot =>
         {
             record.WaitMs = Math.Round(slot.Waited.TotalMilliseconds);
@@ -386,10 +387,6 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
                 else if (line.StartsWith("data: {", StringComparison.Ordinal))
                 {
                     record.FirstChunkMs ??= Math.Round(Stopwatch.GetElapsedTime(began).TotalMilliseconds);
-                    if (line.Contains("\"delta\"", StringComparison.Ordinal))
-                    {
-                        traffic.Generated();
-                    }
                     if (line.Contains("\"usage\"", StringComparison.Ordinal))
                     {
                         usageLine = line;
@@ -397,6 +394,10 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
                     if (line.Contains("\"timings\"", StringComparison.Ordinal))
                     {
                         timingsLine = line;
+                        if (IntNumber(ParseDataLine(line)?["timings"]?["predicted_n"]) is { } totalTokens)
+                        {
+                            traffic.Generated(record, totalTokens);
+                        }
                     }
                     if (line.Contains("\"finish_reason\"", StringComparison.Ordinal)
                         && !line.Contains("\"finish_reason\":null", StringComparison.Ordinal)
@@ -743,13 +744,31 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
                 ? "none"
                 : Text(reasoning, "effort") ?? "medium";
 
-    static void Prepare(JsonObject body)
+    void Prepare(JsonObject body)
     {
         body["id_slot"] = 0;
         if (!body.ContainsKey("cache_prompt"))
         {
             body["cache_prompt"] = true;
         }
+        if (config.SystemPrompt is not { Length: > 0 } prompt || body["messages"] is not JsonArray messages)
+        {
+            return;
+        }
+        if (messages.FirstOrDefault() is JsonObject first && Text(first, "role") == "system")
+        {
+            if (first["content"] is JsonArray parts)
+            {
+                parts.Insert(0, new JsonObject { ["type"] = "text", ["text"] = prompt });
+                return;
+            }
+            if (Text(first, "content") is { } content)
+            {
+                first["content"] = prompt + "\n\n" + content;
+                return;
+            }
+        }
+        messages.Insert(0, new JsonObject { ["role"] = "system", ["content"] = prompt });
     }
 
     static string? TakeSession(HttpContext context, JsonObject body, RequestRecord record)

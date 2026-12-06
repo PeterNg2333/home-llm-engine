@@ -198,25 +198,42 @@ public sealed class EngineHost : IDisposable
         }
     }
 
-    public void ClearKvCache()
-    {
-        KvStore.ClearAll(config.KvCacheDir);
-        sessions?.Forget();
-        Record("kvClear", new JsonObject());
-    }
+    public Task ClearKvCacheAsync(CancellationToken ct = default) =>
+        EditKvAsync(() =>
+        {
+            KvStore.ClearAll(config.KvCacheDir);
+            sessions?.Forget();
+            LastCache = null;
+            Record("kvClear", new JsonObject());
+        }, ct);
 
     public IReadOnlyList<KvEntry> KvEntries() => KvStore.Entries(config.KvCacheDir);
 
     public string? KvInSlot => sessions?.InSlotId;
 
-    public void DropKv(string id)
-    {
-        KvStore.Delete(config.KvCacheDir, id);
-        if (id == KvInSlot)
+    public Task DropKvAsync(string id, CancellationToken ct = default) =>
+        EditKvAsync(() =>
         {
-            sessions?.Forget();
+            KvStore.Delete(config.KvCacheDir, id);
+            if (id == KvInSlot)
+            {
+                sessions?.Forget();
+                LastCache = null;
+            }
+            Record("kvDrop", new JsonObject());
+        }, ct);
+
+    async Task EditKvAsync(Action edit, CancellationToken ct)
+    {
+        await slot.WaitAsync(ct);
+        try
+        {
+            edit();
         }
-        Record("kvDrop", new JsonObject());
+        finally
+        {
+            slot.Release();
+        }
     }
 
     public void Dispose() => process.Dispose();

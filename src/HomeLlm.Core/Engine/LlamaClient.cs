@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 
 namespace HomeLlm.Core.Engine;
 
-public sealed class LlamaException(int status, string body) : Exception($"Engine returned HTTP {status}: {body}")
+public sealed class LlamaException(int status, string body) : Exception($"Engine returned HTTP {status}")
 {
     public int Status => status;
     public string Body => body;

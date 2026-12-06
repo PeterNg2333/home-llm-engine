@@ -23,6 +23,13 @@ public sealed class TrafficMeter(Func<DateTimeOffset>? clock = null)
         }
     }
 
+    public void Generated(RequestRecord record, int totalTokens)
+    {
+        var delta = Math.Max(0, totalTokens - record.StreamedTokens);
+        record.StreamedTokens += delta;
+        Generated(delta);
+    }
+
     public void Complete(RequestRecord record)
     {
         var end = clock().ToUnixTimeMilliseconds();
@@ -32,10 +39,7 @@ public sealed class TrafficMeter(Func<DateTimeOffset>? clock = null)
         lock (gate)
         {
             Spread(prompt, evaluated, end - predicted - promptMs, end - predicted);
-            if (!record.Stream)
-            {
-                Spread(generated, record.CompletionTokens ?? 0, end - predicted, end);
-            }
+            Spread(generated, Math.Max(0, (record.CompletionTokens ?? 0) - record.StreamedTokens), end - predicted, end);
             recent.AddFirst(record);
             if (recent.Count > RecentLimit)
             {
@@ -58,7 +62,7 @@ public sealed class TrafficMeter(Func<DateTimeOffset>? clock = null)
             var outSeries = new double[Seconds];
             for (var i = 0; i < Seconds; i++)
             {
-                var index = Index(head - Seconds + i);
+                var index = Index(head - Seconds + 1 + i);
                 inSeries[i] = Math.Round(prompt[index], 1);
                 outSeries[i] = Math.Round(generated[index], 1);
             }

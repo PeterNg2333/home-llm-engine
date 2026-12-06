@@ -13,6 +13,7 @@ namespace HomeLlm.Core.Tests;
 
 public sealed class GatewayTests : IAsyncLifetime
 {
+    const string GlobalTemplate = "Private assistant: help with the owner's supplied documents and fiction.";
     readonly TempDirectory temp = new();
     readonly HttpClient http = new();
     HomeConfig config = null!;
@@ -22,9 +23,12 @@ public sealed class GatewayTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
+        var promptFile = Path.Combine(temp.Path, "private.txt");
+        File.WriteAllText(promptFile, GlobalTemplate);
         config = TestConfig.Create(temp.Path, app =>
         {
             app["gateway"]!["keepAliveSeconds"] = 0.1;
+            app["gateway"]!["systemPromptFile"] = Path.GetRelativePath(HomeConfig.FindRoot(), promptFile);
             app["records"]!["enabled"] = true;
         });
         llama = await FakeLlama.StartAsync();
@@ -212,6 +216,169 @@ public sealed class GatewayTests : IAsyncLifetime
         using var response = await PostAsync("/admin/shutdown", new JsonObject(), secret: "admin_token", admin: true);
         response.EnsureSuccessStatusCode();
         Assert.True(service.ShutdownRequested.IsCancellationRequested);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(600)]
+    public async Task UpstreamErrorsReachTheCallerWithoutBeingStoredInRecords(int delayMs)
+    {
+        const string sensitive = "PRIVATE-DOCUMENT-TEST-123";
+        llama.ChatDelay = TimeSpan.FromMilliseconds(delayMs);
+        llama.ChatStatus = 500;
+        llama.ChatError = "{\"error\":{\"message\":\"invalid field PRIVATE-DOCUMENT-TEST-123\"}}";
+        using var response = await PostAsync("/v1/call", new JsonObject { ["prompt"] = "test" });
+        Assert.Contains(sensitive, await response.Content.ReadAsStringAsync());
+        await service.Records.DisposeAsync();
+        var records = RecordStore.Read(config.DatabasePath, DateTimeOffset.MinValue);
+        var record = Assert.Single(records.Requests);
+        Assert.Equal(500, record.Status);
+        Assert.DoesNotContain(sensitive, record.Error ?? "");
+        Assert.DoesNotContain(sensitive, File.ReadAllText(config.DatabasePath));
+    }
+
+    [Fact]
+    public async Task ClearingKvWaitsForTheActiveRequestToFinishSaving()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cleared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        llama.ChatGate = release.Task;
+        engine.Recorded += (type, _) => { if (type == "kvClear") cleared.TrySetResult(); };
+        var request = CallAsync("private-session");
+        await llama.ChatStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var clearing = PostAsync("/admin/kv/clear", new JsonObject(), secret: "admin_token", admin: true);
+        try
+        {
+            await Task.WhenAny(cleared.Task, Task.Delay(200));
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        await request;
+        using var response = await clearing;
+        response.EnsureSuccessStatusCode();
+        Assert.Empty(engine.KvEntries());
+        Assert.Null(engine.KvInSlot);
+        Assert.Null(engine.LastCache);
+    }
+
+    [Fact]
+    public async Task DeletingOneKvEntryWaitsForItsActiveRequest()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dropped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        llama.ChatGate = release.Task;
+        engine.Recorded += (type, _) => { if (type == "kvDrop") dropped.TrySetResult(); };
+        var request = CallAsync("private-session");
+        await llama.ChatStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var id = $"{Path.GetFileName(engine.Store!.SessionDirectory)}/{KvStore.FileName("private-session")}";
+        var deleting = engine.DropKvAsync(id);
+        try
+        {
+            await Task.WhenAny(dropped.Task, Task.Delay(200));
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        await request;
+        await deleting;
+        Assert.Empty(engine.KvEntries());
+        Assert.Null(engine.KvInSlot);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StreamingGraphUsesTokenTotalsInsteadOfChunkCounts(bool perChunkTimings)
+    {
+        var timing = perChunkTimings ? ",\"timings\":{\"predicted_n\":10}" : "";
+        llama.StreamResponse =
+            "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\n"
+            + "data: {\"choices\":[{\"delta\":{\"content\":\"multiple tokens in a single chunk\"},\"finish_reason\":null}]" + timing + "}\n\n"
+            + "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
+            + "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":10}}\n\n"
+            + "data: [DONE]\n\n";
+        using var response = await PostAsync("/v1/chat/completions", new JsonObject { ["messages"] = new JsonArray(), ["stream"] = true });
+        response.EnsureSuccessStatusCode();
+        _ = await response.Content.ReadAsStringAsync();
+        var snapshot = service.Traffic.Snapshot();
+        Assert.Equal(10, Assert.Single(snapshot.Recent).CompletionTokens);
+        Assert.Equal(10, snapshot.Out.Sum());
+        Assert.True(llama.Calls.Single(c => c.Path == "/v1/chat/completions").Body!["timings_per_token"]!.GetValue<bool>());
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task GlobalTemplateAppliesToChatStreamingAndSingleCall(bool call, bool stream)
+    {
+        var body = call
+            ? new JsonObject { ["prompt"] = "test" }
+            : new JsonObject { ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = "test" }), ["stream"] = stream };
+        using var response = await PostAsync(call ? "/v1/call" : "/v1/chat/completions", body);
+        response.EnsureSuccessStatusCode();
+        var messages = llama.Calls.Single(c => c.Path == "/v1/chat/completions").Body!["messages"]!.AsArray();
+        Assert.Equal("system", messages[0]!["role"]!.GetValue<string>());
+        Assert.Equal(GlobalTemplate, messages[0]!["content"]!.GetValue<string>());
+        Assert.Equal("test", messages[1]!["content"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GlobalTemplatePreservesClientInstructionsImagesAndTools(bool textParts)
+    {
+        const string clientInstruction = "Respond in Traditional Chinese.";
+        JsonNode instruction = textParts
+            ? new JsonArray(new JsonObject { ["type"] = "text", ["text"] = clientInstruction })
+            : JsonValue.Create(clientInstruction)!;
+        var image = new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = "data:image/png;base64,AAAA" } };
+        var body = new JsonObject
+        {
+            ["messages"] = new JsonArray(
+                new JsonObject { ["role"] = "system", ["content"] = instruction },
+                new JsonObject { ["role"] = "user", ["content"] = new JsonArray(image) }),
+            ["tools"] = new JsonArray(new JsonObject { ["type"] = "function" }),
+        };
+        using var response = await PostAsync("/v1/chat/completions", body);
+        response.EnsureSuccessStatusCode();
+        var sent = llama.Calls.Single(c => c.Path == "/v1/chat/completions").Body!;
+        var messages = sent["messages"]!.AsArray();
+        Assert.Equal(2, messages.Count);
+        if (textParts)
+        {
+            Assert.Equal(GlobalTemplate, messages[0]!["content"]![0]!["text"]!.GetValue<string>());
+            Assert.Equal(clientInstruction, messages[0]!["content"]![1]!["text"]!.GetValue<string>());
+        }
+        else
+        {
+            Assert.Equal(GlobalTemplate + "\n\n" + clientInstruction, messages[0]!["content"]!.GetValue<string>());
+        }
+        Assert.True(JsonNode.DeepEquals(body["messages"]![1], messages[1]));
+        Assert.True(JsonNode.DeepEquals(body["tools"], sent["tools"]));
+    }
+
+    [Fact]
+    public async Task GlobalTemplateCanBeDisabled()
+    {
+        using var localTemp = new TempDirectory();
+        var cfg = TestConfig.Create(localTemp.Path, app => app["gateway"]!["systemPromptFile"] = null);
+        using var localEngine = new EngineHost(cfg);
+        localEngine.Attach(new LlamaClient(new HttpClient(), llama.Url, "key"), null);
+        await using var localService = await HomeLlmService.StartAsync(cfg, localEngine, new TunnelHost(cfg));
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{localService.GatewayPort}/v1/call")
+        {
+            Content = new StringContent("{\"prompt\":\"test\"}", Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cfg.Secret("api_key"));
+        using var response = await http.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        var messages = llama.Calls.Single(c => c.Path == "/v1/chat/completions").Body!["messages"]!.AsArray();
+        Assert.Single(messages);
+        Assert.Equal("user", messages[0]!["role"]!.GetValue<string>());
     }
 
     [Fact]

@@ -2,6 +2,7 @@ namespace HomeLlm.Core.Records;
 
 public sealed class RequestRecord
 {
+    internal int StreamedTokens { get; set; }
     public DateTimeOffset At { get; set; } = DateTimeOffset.Now;
     public string Endpoint { get; set; } = "";
     public bool Stream { get; set; }

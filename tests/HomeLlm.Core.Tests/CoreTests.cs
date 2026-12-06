@@ -12,6 +12,14 @@ namespace HomeLlm.Core.Tests;
 public sealed class ConfigTests
 {
     [Fact]
+    public void MissingGlobalTemplateFailsConfigurationLoad()
+    {
+        using var temp = new TempDirectory();
+        Assert.Throws<FileNotFoundException>(() => TestConfig.Create(temp.Path, app =>
+            app["gateway"]!["systemPromptFile"] = Path.Combine(temp.Path, "missing.txt")));
+    }
+
+    [Fact]
     public void EveryProfileResolvesToPinnedFiles()
     {
         using var temp = new TempDirectory();

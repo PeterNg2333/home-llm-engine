@@ -22,6 +22,7 @@ RTX 5070 Ti 16 GB with 32 GiB RAM.
 ```
 config/
   app.json                 ports, KV cache size, tunnel, runtime pin
+  prompts/private.txt      global private-assistant instructions for gateway requests
   models/<model>.json      one file per model: download source, checksums, profiles
   local.json               optional, untracked: your overrides of app.json
 src/
@@ -108,6 +109,10 @@ briefly exceed it by one snapshot. Snapshots are tied to the profile, model chec
 size and runtime build. They contain your prompts in processed form; treat `data/kvcache` as
 private.
 
+Clear and individual deletion wait for the current request to finish saving before deleting its
+snapshot. They also forget the corresponding in-memory session, so an in-flight request cannot
+recreate that snapshot after the deletion completes. Later requests can create new snapshots.
+
 Measured on an RTX 5070 Ti, 8.6K prompt tokens, after an engine restart:
 
 | Profile | First prompt | After restore |
@@ -140,7 +145,8 @@ SQLite database, `data/homellm.db` (rows older than `records.keepDays` are delet
 | `events` | service `start`/`stop`; engine `load`, `ready`, `loadFailed`, `failed`, `crash`, `stopped`; `kvError`, `kvEvict`, `kvClear` | type and a JSON `data` column |
 
 Times are Unix milliseconds in the `at` column. Prompts and outputs are never recorded; a session
-id is stored as an 8-character hash. A `start` without a preceding `stop` means the host itself
+id is stored as an 8-character hash. Upstream error bodies are returned to the caller but omitted
+from recorded exception messages, which retain the HTTP status. A `start` without a preceding `stop` means the host itself
 was killed or crashed. Any SQLite tool can open the file while the app runs.
 
 ## Tailscale (private access, no domain)
@@ -212,6 +218,22 @@ Put machine-specific settings in `config/local.json`; it is merged over `config/
   "engine": { "autoStart": true }
 }
 ```
+
+`gateway.systemPromptFile` defaults to `config/prompts/private.txt`, resolved relative to the
+repository root (absolute paths and environment variables also work). The gateway loads this UTF-8
+file at app startup and prepends its instructions to chat and one-shot requests, including streaming.
+Existing client system instructions, images and tools are preserved; the model keeps its native
+chat template. Edit the file and restart HomeLlm to apply changes. A configured file that is missing
+stops startup instead of silently omitting the instructions. Set `"gateway": { "systemPromptFile": null }`
+in `config/local.json` to disable it.
+
+The supplied instructions support processing the owner's provided documents and writing explicitly
+fictional stories from them. They guide the existing model and do not guarantee the removal of all
+refusals. No additional model or adapter is required.
+
+Streaming traffic uses cumulative `timings.predicted_n` from `timings_per_token`, reconciled with
+the final token usage. Role and end-of-stream chunks do not count as tokens. The newest graph bucket
+represents the current second.
 
 ## Security
 

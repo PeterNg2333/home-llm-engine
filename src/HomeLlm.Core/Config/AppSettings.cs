@@ -49,6 +49,7 @@ public sealed record EngineSettings
 
 public sealed record GatewaySettings
 {
+    public string? SystemPromptFile { get; init; }
     public int Port { get; init; } = 8089;
     public int MaxQueue { get; init; } = 8;
     public int QueueTimeoutSeconds { get; init; } = 600;

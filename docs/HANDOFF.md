@@ -1,6 +1,6 @@
 # Handoff
 
-Updated 2026-12-06.
+Updated 2026-12-07.
 
 ## State
 
@@ -12,19 +12,22 @@ Updated 2026-12-06.
 - No LICENSE, on purpose: contributions are not accepted.
 - The command line (`homellm.exe`, with `report` and `soak`) was removed on 2026-12-06; the owner only wants the app.
 - Source code has no comments by choice; explanations live in the README and this file.
+- `gateway.systemPromptFile` defaults to `config/prompts/private.txt`. `HomeConfig` loads the UTF-8 instructions at startup; the gateway applies them to chat, streaming and one-shot requests while preserving client system instructions, images, tools and the model's native template. Set the file setting to null in `config/local.json` to disable it. Missing configured files fail configuration loading. The supplied instructions support the owner's document processing and fictional stories; they do not guarantee that all refusals disappear.
 
 ## Thinking and errors
 
 - Profiles start llama-server with `--reasoning off`. The Qwen4 template raises "Conflicting thinking settings" if `reasoning_effort` arrives while `enable_thinking` is false, and only knows `off`, `low`, `high` (its default) and `xhigh`. The gateway therefore turns on `enable_thinking` whenever `reasoning_effort` or OpenRouter's `reasoning` object is present, and maps levels through `reasoningEfforts` in the model JSON (Qwen4: low→low, medium→high, high/xhigh/max→xhigh). Gemma's template has no effort levels, so it only gets `enable_thinking`.
 - While thinking, the gateway sets llama-server's per-request `thinking_budget_tokens` (from `reasoning.max_tokens`, else the smaller of half the context and 3/4 of `max_tokens`), so the answer always has room.
 - Errors use the OpenAI shape. A llama-server `exceed_context_size_error` becomes 400 with `code: "context_length_exceeded"` and OpenAI's "maximum context length" wording, so clients can compact and retry. Compaction itself is the client's job.
+- `LlamaException.Message` contains the upstream HTTP status only; the raw body remains available for the caller-facing response but does not enter request records or KV error events through exception messages.
+- KV Clear and individual deletion share the inference slot semaphore. They wait until the active request finishes saving, then delete and forget the session; Clear also resets `LastCache`.
 
 ## Panel
 
 - `PanelForm` hosts WebView2. The UI lives in `src/HomeLlm.App/ui/` (plain HTML, CSS, JS, no build step) and is embedded in the exe, served from `https://homellm.ui/`. Navigation away from that origin is blocked.
 - The page and C# talk only through WebView2 web messages: the page sends `{cmd: ...}`; `TrayContext` refreshes every second and `PanelForm` posts a `status` snapshot built by `UiSnapshot` (only while the window is visible). No HTTP port is involved.
 - Chat in the panel goes through the normal gateway (`ChatProxy`, streaming), so it shows up on the Dashboard and in usage like any client. Each chat has its own `session_id`, so follow-ups use the KV cache.
-- Live tokens per second come from `TrafficMeter` (in memory, last 15 minutes): streamed tokens count as they arrive; prompt tokens and non-streamed output are spread over their measured time when a request finishes.
+- Live tokens per second come from `TrafficMeter` (in memory, last 15 minutes): streaming requests enable `timings_per_token` and count increases in cumulative `timings.predicted_n`, with final usage filling any missing tokens. Role/finish chunks do not count as tokens. Prompt tokens and non-streamed output are spread over their measured time when a request finishes. The current second appears at the newest end of the graph.
 - Settings write to `config/local.json` (comments in that file are not kept). KV cache, queue and records changes need a restart.
 - WebView2 profile data is in `data/webview2`. DevTools are on only when a debugger is attached.
 
@@ -49,7 +52,7 @@ Updated 2026-12-06.
 
 ## Verified on an RTX 5070 Ti 16 GB, 32 GiB RAM
 
-- 61 tests pass, including lifecycle tests that crash a fake `llama-server` process, keep-alive tests, Tailscale status parsing tests, and OpenAI/OpenRouter models & usage tracking tests.
+- 76 .NET tests pass, including lifecycle tests, keep-alive, upstream-error privacy (before and after response start), KV deletion during an active request, cumulative streaming token counts, current-second graph placement, and global instructions with client text/text-part system messages, images and tools.
 - `GET /v1/models`, `GET /v1/models/{id}`, `GET /v1/usage`, and `GET /v1/key`: verified live on `127.0.0.1:8089` with `dist/HomeLlm.exe` and `qwen4-35b-a3b/vision-28k` (cold, KV-cached multi-turn with `cached_tokens` and `cache_savings`, streaming SSE, and `/v1/call`).
 - `qwen4-35b-a3b/vision-28k` (replaces `vision-8k`, `q4_0` KV, `--n-cpu-moe 12`, CPU image encoder): verified end to end through the gateway with 18.8K prompt tokens + PNG image (~2,118 t/s prompt, ~63.5 t/s gen, 15.2 / 15.9 GiB VRAM, 15.8 GiB model RAM).
 - Tailscale with Surfshark connected on both PCs: a second Windows PC got `/health` and a `/v1/call` answer through the tailnet.
@@ -78,7 +81,6 @@ Updated 2026-12-06.
 
 - Qwen sometimes fails during warmup with a CUDA error. The cause is unknown; the automatic load retry has always recovered so far.
 - `gemma4-12b/vision-32k` runs without the disk KV cache, because `--swa-full` at 32K overflows 16 GB of VRAM.
-- After **Clear**, the panel still shows the previous `last:` cache result until the next request.
 - Loading right after an unload can fail the free-RAM check (`minFreeRamGib`), because Windows has not yet released the old process's memory. Retrying a few seconds later works.
 
 ## Possible next steps (not started)

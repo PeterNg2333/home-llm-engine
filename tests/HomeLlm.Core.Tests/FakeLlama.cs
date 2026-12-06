@@ -21,6 +21,8 @@ sealed class FakeLlama : IAsyncDisposable
     public ConcurrentQueue<(string Path, JsonObject? Body)> Calls { get; } = new();
     public string? SaveDirectory { get; set; }
     public TimeSpan ChatDelay { get; set; }
+    public TaskCompletionSource ChatStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public Task? ChatGate { get; set; }
     public int ChatStatus { get; set; } = 200;
     public string ChatError { get; set; } = "model exploded";
     public string ChatResponse { get; set; } = "{\"choices\":[{\"message\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}],\"usage\":{}}";
@@ -47,6 +49,14 @@ sealed class FakeLlama : IAsyncDisposable
         var path = context.Request.Path + context.Request.QueryString;
         var body = context.Request.ContentLength > 0 ? await JsonNode.ParseAsync(context.Request.Body) as JsonObject : null;
         Calls.Enqueue((path, body));
+        if (path == "/v1/chat/completions")
+        {
+            ChatStarted.TrySetResult();
+            if (ChatGate is { } gate)
+            {
+                await gate.WaitAsync(context.RequestAborted);
+            }
+        }
         if (path == "/slots/0?action=save")
         {
             await File.WriteAllTextAsync(System.IO.Path.Combine(SaveDirectory!, body!["filename"]!.GetValue<string>()), "kv");

@@ -9,6 +9,18 @@ public sealed class TrafficMeterTests
     DateTimeOffset now = DateTimeOffset.FromUnixTimeSeconds(1_000_000);
 
     [Fact]
+    public void CurrentSecondAppearsAtTheNewestEndOfTheGraph()
+    {
+        var meter = new TrafficMeter(() => now);
+        meter.Generated(7);
+        var snapshot = meter.Snapshot();
+        Assert.Equal(7, snapshot.Out[^1]);
+        Assert.Equal(0, snapshot.Out[0]);
+        now = now.AddSeconds(1);
+        Assert.Equal(7, meter.Snapshot().Out[^2]);
+    }
+
+    [Fact]
     public void CompletedRequestIsSpreadOverItsPromptAndGenerationTime()
     {
         var meter = new TrafficMeter(() => now);
@@ -17,7 +29,7 @@ public sealed class TrafficMeterTests
         meter.Complete(new RequestRecord { PromptTokens = 3000, CachedTokens = 1000, PromptMs = 1000, CompletionTokens = 200, PredictedMs = 2000 });
         now = now.AddSeconds(1);
         var snapshot = meter.Snapshot();
-        Assert.Equal([2000, 100, 100, 0], snapshot.In[^4..].Zip(snapshot.Out[^4..], (i, o) => i + o));
+        Assert.Equal([2000, 100, 100, 0, 0], snapshot.In[^5..].Zip(snapshot.Out[^5..], (i, o) => i + o));
         Assert.Equal(2000, snapshot.In.Sum());
         Assert.Equal(200, snapshot.Out.Sum());
         Assert.Equal(3200, snapshot.ContextTokens);
@@ -27,11 +39,26 @@ public sealed class TrafficMeterTests
     public void StreamedTokensCountLiveAndAreNotCountedAgain()
     {
         var meter = new TrafficMeter(() => now);
-        meter.Generated();
-        meter.Generated();
-        meter.Complete(new RequestRecord { Stream = true, CompletionTokens = 2, PredictedMs = 100 });
+        var request = new RequestRecord { Stream = true, CompletionTokens = 2, PredictedMs = 100 };
+        meter.Generated(request, 1);
+        meter.Generated(request, 2);
+        meter.Complete(request);
         now = now.AddSeconds(1);
         Assert.Equal(2, meter.Snapshot().Out.Sum());
+    }
+
+    [Fact]
+    public void CumulativeCountsIgnoreDuplicatesAndReconcileMissingFinalTokens()
+    {
+        var meter = new TrafficMeter(() => now);
+        var request = new RequestRecord { Stream = true, CompletionTokens = 10 };
+        meter.Generated(request, 3);
+        meter.Generated(request, 3);
+        meter.Generated(request, 2);
+        meter.Generated(request, 7);
+        Assert.Equal(7, meter.Snapshot().Out[^1]);
+        meter.Complete(request);
+        Assert.Equal(10, meter.Snapshot().Out.Sum());
     }
 
     [Fact]
