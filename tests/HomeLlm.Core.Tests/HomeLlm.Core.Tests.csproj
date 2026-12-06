@@ -10,5 +10,6 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <ProjectReference Include="..\..\src\HomeLlm.Core\HomeLlm.Core.csproj" />
+    <ProjectReference Include="..\FakeLlamaServer\FakeLlamaServer.csproj" />
   </ItemGroup>
 </Project>

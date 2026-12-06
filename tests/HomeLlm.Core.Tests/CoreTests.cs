@@ -68,7 +68,7 @@ public sealed class ConfigTests
     [Fact]
     public void SingleCallBuildsThinkingAndImages()
     {
-        var payload = HomeLlmService.SingleCall(new System.Text.Json.Nodes.JsonObject
+        var payload = GatewayEndpoints.SingleCall(new System.Text.Json.Nodes.JsonObject
         {
             ["prompt"] = "describe",
             ["thinking"] = "high",

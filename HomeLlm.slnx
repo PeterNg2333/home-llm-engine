@@ -5,6 +5,7 @@
     <Project Path="src/HomeLlm.Core/HomeLlm.Core.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/FakeLlamaServer/FakeLlamaServer.csproj" />
     <Project Path="tests/HomeLlm.Core.Tests/HomeLlm.Core.Tests.csproj" />
   </Folder>
 </Solution>

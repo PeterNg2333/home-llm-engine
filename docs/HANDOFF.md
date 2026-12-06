@@ -4,14 +4,17 @@ Updated 2026-12-06.
 
 ## State
 
-- .NET 10 solution `HomeLlm.slnx` with three projects: `HomeLlm.Core`, `HomeLlm.App` (WinForms tray app), `HomeLlm.Cli` (`homellm`).
+- .NET 10 solution `HomeLlm.slnx`: `HomeLlm.Core`, `HomeLlm.App` (WinForms tray app), `HomeLlm.Cli` (`homellm`), tests and a fake `llama-server`.
+- The engine is llama.cpp `llama-server` (C++/CUDA) run as a child process; there is no Python.
+- Records (requests, samples, engine events) go to SQLite at `data/homellm.db`; `homellm report` summarises them and `homellm soak` generates mixed traffic.
 - The Python prototype was replaced; no Python is needed.
 - No LICENSE, on purpose: contributions are not accepted.
 - Source code has no comments by choice; explanations live in the README and this file.
 
 ## Verified on an RTX 5070 Ti 16 GB, 32 GiB RAM
 
-- 19 unit tests pass against a fake `llama-server`.
+- 28 tests pass, including lifecycle tests that crash a fake `llama-server` process.
+- A 9-minute soak with two workers: 164 requests, all 200, no memory growth; KV restore 1.9 s to 0.18 s for the shared-notes sessions.
 - `qwen4-35b-a3b/28k`: KV restore after an engine restart cut prompt processing for 8.6K tokens from 5.8 s to 0.36 s, with the correct answer.
 - Agent streaming with a tool call, and `/v1/call`, work through the gateway.
 - Killing `llama-server` triggers an automatic restart; the session still restores afterwards.
@@ -27,7 +30,7 @@ Updated 2026-12-06.
 - KV restore for sessions that contain images.
 - A full model download from Hugging Face.
 - In the .NET version only `qwen4-35b-a3b/28k` and `gemma4-26b-a4b/vision-8k` were loaded; the other profiles were measured with the earlier prototype.
-- Runs longer than a few minutes.
+- Runs longer than 10 minutes (the soak has not been run for hours yet).
 
 ## Known issues
 
@@ -38,5 +41,6 @@ Updated 2026-12-06.
 ## Possible next steps (not started)
 
 1. Set up a named Cloudflare tunnel with an Access service token, then test streaming and the 125 s first-byte limit through it.
-2. Run a multi-hour soak test with mixed agent and one-shot traffic.
-3. Test KV restore with image sessions.
+2. Run `homellm soak --hours 8 --workers 2`, then `homellm report --hours 8`.
+3. Add streaming or a keep-alive to `/v1/call` so long calls survive the tunnel's 125 s limit.
+4. Test KV restore with image sessions.

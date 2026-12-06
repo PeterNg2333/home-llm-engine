@@ -24,11 +24,21 @@ config/
   models/<model>.json      one file per model: download source, checksums, profiles
   local.json               optional, untracked: your overrides of app.json
 src/
-  HomeLlm.Core/            config, download, engine, KV cache, gateway, tunnel
+  HomeLlm.Core/
+    Config/                app.json + local.json + model manifests
+    Download/              resumable, SHA256-verified downloads
+    Engine/                llama-server lifecycle, crash restarts, single-slot queue
+    KvCache/               per-session snapshots on disk, LRU size cap
+    Gateway/               gateway (:8089) and admin (:8090) endpoints
+    Records/               SQLite records, sampler, report
+    Processes/             child processes, job object, RAM and VRAM
+    Tunnel/                cloudflared
   HomeLlm.App/             tray app and panel (HomeLlm.exe)
-  HomeLlm.Cli/             command line (homellm.exe)
-tests/HomeLlm.Core.Tests/
-data/                      untracked: models, runtime, kvcache, logs, state
+  HomeLlm.Cli/             command line (homellm.exe), soak test
+tests/
+  HomeLlm.Core.Tests/
+  FakeLlamaServer/         stand-in llama-server for lifecycle tests
+data/                      untracked: models, runtime, kvcache, logs, state, homellm.db
 ```
 
 A profile is named `<model>/<profile>`, for example `qwen4-35b-a3b/28k`.
@@ -120,6 +130,44 @@ that contain images has not been measured.
 - Each start writes a new log in `data/logs`; the last `logs.keep` are kept.
 - **Start with Windows** in the panel starts the app minimized to the tray at sign-in.
 
+### Records
+
+While the app or `homellm serve` runs, it records to a local SQLite database, `data/homellm.db`
+(rows older than `records.keepDays` are deleted):
+
+| Table | When | Main columns |
+|---|---|---|
+| `requests` | each `/v1/call` and `/v1/chat/completions` | status, wait, total, first chunk, tokens, prompt and generation timings, cache result |
+| `samples` | every `records.sampleSeconds` | engine state, host private memory, handles, threads, GC heap, engine RAM, VRAM, system RAM, KV size |
+| `events` | service `start`/`stop`; engine `load`, `ready`, `loadFailed`, `failed`, `crash`, `stopped`; `kvError`, `kvEvict`, `kvClear` | type and a JSON `data` column |
+
+Times are Unix milliseconds in the `at` column. Prompts and outputs are never recorded; a session
+id is stored as an 8-character hash. A `start` without a preceding `stop` means the host itself
+was killed or crashed. Any SQLite tool can open the file while the app runs.
+
+```powershell
+homellm report              # last 24 hours
+homellm report --hours 72
+homellm report --all
+```
+
+The report shows unclean exits, crashes and load retries, latency and generation speed per
+endpoint (first tenth vs last tenth of requests), cache hits, error counts, memory drift (first
+hour vs last hour) and gaps in the samples (sleep, hang or app closed).
+
+### Soak test
+
+```powershell
+homellm start qwen4-35b-a3b/28k
+homellm soak --hours 8                 # Ctrl+C to stop early
+homellm soak --hours 8 --workers 2     # also exercises the request queue
+homellm report --hours 8
+```
+
+The soak sends a mix of one-shot calls, one-shot calls on three sessions with a long shared
+system prompt (exercises KV save and restore), and two-turn streaming agent requests with a tool
+call. It backs off on 503 or 429 and keeps going through engine restarts.
+
 ## Cloudflare Tunnel
 
 ```powershell
@@ -179,7 +227,8 @@ Put machine-specific settings in `config/local.json`; it is merged over `config/
 dotnet test
 ```
 
-The tests use a fake `llama-server` and need no model.
+The tests use a fake `llama-server` and need no model. `EngineLifecycleTests` start the fake as a
+real child process to cover loading, load retries, crash restarts and the restart limit.
 
 ## Model licences
 

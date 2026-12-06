@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net.NetworkInformation;
 using System.Security.Cryptography;
@@ -24,10 +25,10 @@ public sealed class BusyException(string message) : Exception(message);
 
 public sealed class NotReadyException(string message) : Exception(message);
 
-public sealed record SlotContext(LlamaClient Client, string? Cache, CancellationToken Token);
+public sealed record SlotContext(LlamaClient Client, string? Cache, TimeSpan Waited, CancellationToken Token);
 
 public sealed record EngineStatus(
-    string State,
+    EngineState State,
     string? Profile,
     string? Error,
     double? RamGib,
@@ -47,7 +48,7 @@ public sealed class EngineHost : IDisposable
     readonly Queue<DateTime> crashes = new();
     LlamaClient client;
     CancellationTokenSource? lifetime;
-    string? loadedSession;
+    SessionCache? sessions;
     int waiting;
 
     public EngineHost(HomeConfig config, HttpClient? http = null)
@@ -62,8 +63,9 @@ public sealed class EngineHost : IDisposable
     public EngineState State { get; private set; }
     public string? Profile { get; private set; }
     public string? Error { get; private set; }
-    public KvStore? Store { get; private set; }
+    public KvStore? Store => sessions?.Store;
     public string? LastCache { get; private set; }
+    public event Action<string, JsonObject>? Recorded;
 
     public void Start(string reference)
     {
@@ -88,17 +90,17 @@ public sealed class EngineHost : IDisposable
             {
                 throw new InvalidOperationException($"Port {config.App.Engine.Port} is already in use");
             }
-            Store = config.App.KvCache.Enabled && profile.Spec.KvCache
-                ? new KvStore(config.KvCacheDir, config.App.KvCache.MaxGib, Scope(config, profile))
+            sessions = config.App.KvCache.Enabled && profile.Spec.KvCache
+                ? new SessionCache(new KvStore(config.KvCacheDir, config.App.KvCache.MaxGib, Scope(config, profile)), Record)
                 : null;
             Profile = profile.Reference;
             Error = null;
             LastCache = null;
-            loadedSession = null;
             crashes.Clear();
             lifetime = new CancellationTokenSource();
             var token = lifetime.Token;
             State = EngineState.Loading;
+            Record("load", new JsonObject { ["profile"] = profile.Reference, ["ramFreeGib"] = available });
             _ = Task.Run(() => LoadAsync(profile, EngineState.Loading, token));
         }
     }
@@ -110,13 +112,18 @@ public sealed class EngineHost : IDisposable
         {
             lock (gate)
             {
+                var wasRunning = lifetime is not null;
                 lifetime?.Cancel();
                 lifetime = null;
                 process.Stop(TimeSpan.FromSeconds(30));
+                if (wasRunning)
+                {
+                    Record("stopped", new JsonObject { ["profile"] = Profile, ["drained"] = held });
+                }
                 State = EngineState.Stopped;
                 Profile = null;
                 Error = null;
-                loadedSession = null;
+                sessions?.Forget();
             }
         }
         finally
@@ -137,22 +144,25 @@ public sealed class EngineHost : IDisposable
         }
         try
         {
+            var queuedAt = Stopwatch.GetTimestamp();
             if (!await slot.WaitAsync(TimeSpan.FromSeconds(config.App.Gateway.QueueTimeoutSeconds), ct))
             {
                 throw new BusyException("Timed out waiting for the model");
             }
+            var waited = Stopwatch.GetElapsedTime(queuedAt);
             try
             {
                 if (State != EngineState.Ready)
                 {
                     throw new NotReadyException($"Engine is {State.ToString().ToLowerInvariant()}");
                 }
-                var cache = await RestoreAsync(session, ct);
+                var cache = sessions is null ? null : await sessions.RestoreAsync(client, session, ct);
                 LastCache = cache ?? LastCache;
-                loadedSession = null;
-                var result = await work(new SlotContext(client, cache, ct));
-                loadedSession = session;
-                await SaveAsync(session);
+                var result = await work(new SlotContext(client, cache, waited, ct));
+                if (sessions is not null && await sessions.SaveAsync(client, session) is { } failure)
+                {
+                    LastCache = failure;
+                }
                 return result;
             }
             finally
@@ -176,7 +186,7 @@ public sealed class EngineHost : IDisposable
         lock (gate)
         {
             return new EngineStatus(
-                State.ToString().ToLowerInvariant(),
+                State,
                 Profile,
                 Error,
                 process.WorkingSetGib(),
@@ -191,7 +201,8 @@ public sealed class EngineHost : IDisposable
     public void ClearKvCache()
     {
         KvStore.ClearAll(config.KvCacheDir);
-        loadedSession = null;
+        sessions?.Forget();
+        Record("kvClear", new JsonObject());
     }
 
     public void Dispose() => process.Dispose();
@@ -244,7 +255,7 @@ public sealed class EngineHost : IDisposable
         lock (gate)
         {
             client = fake;
-            Store = store;
+            sessions = store is null ? null : new SessionCache(store, Record);
             Profile = "test/fake";
             State = EngineState.Ready;
         }
@@ -255,6 +266,7 @@ public sealed class EngineHost : IDisposable
     async Task LoadAsync(ProfileRef profile, EngineState during, CancellationToken token)
     {
         var attempts = config.App.Engine.LoadRetries + 1;
+        var began = Stopwatch.GetTimestamp();
         for (var attempt = 1; attempt <= attempts; attempt++)
         {
             lock (gate)
@@ -274,6 +286,7 @@ public sealed class EngineHost : IDisposable
                 {
                     Error = failure.Message;
                     State = EngineState.Failed;
+                    Record("failed", new JsonObject { ["profile"] = profile.Reference, ["error"] = failure.Message });
                     return;
                 }
             }
@@ -286,18 +299,34 @@ public sealed class EngineHost : IDisposable
                 }
                 if (error is null)
                 {
-                    State = EngineState.Ready;
+                    Record("ready", new JsonObject
+                    {
+                        ["profile"] = profile.Reference,
+                        ["attempt"] = attempt,
+                        ["seconds"] = Math.Round(Stopwatch.GetElapsedTime(began).TotalSeconds, 1),
+                        ["engineRamGib"] = process.WorkingSetGib(),
+                    });
                     Error = null;
+                    State = EngineState.Ready;
                     return;
                 }
                 process.Stop(TimeSpan.FromSeconds(15));
                 Error = attempt < attempts ? $"Attempt {attempt} of {attempts} failed: {error}" : error;
+                Record("loadFailed", new JsonObject
+                {
+                    ["profile"] = profile.Reference,
+                    ["attempt"] = attempt,
+                    ["of"] = attempts,
+                    ["error"] = error,
+                    ["log"] = process.LogPath,
+                });
             }
         }
         lock (gate)
         {
             if (!token.IsCancellationRequested)
             {
+                Record("failed", new JsonObject { ["profile"] = profile.Reference, ["error"] = Error });
                 State = EngineState.Failed;
             }
         }
@@ -353,13 +382,18 @@ public sealed class EngineHost : IDisposable
             {
                 crashes.Dequeue();
             }
-            loadedSession = null;
+            sessions?.Forget();
+            var exit = new JsonObject { ["profile"] = Profile, ["code"] = code, ["recent"] = crashes.Count + 1, ["log"] = process.LogPath };
             if (crashes.Count >= config.App.Engine.MaxRestarts)
             {
-                State = EngineState.Failed;
+                exit["action"] = "failed";
+                Record("crash", exit);
                 Error = $"Engine exited with code {code}, {crashes.Count + 1} times within 10 minutes; see {process.LogPath}";
+                State = EngineState.Failed;
                 return;
             }
+            exit["action"] = "restart";
+            Record("crash", exit);
             crashes.Enqueue(now);
             Error = $"Engine exited with code {code}; restarting";
             State = EngineState.Restarting;
@@ -369,49 +403,5 @@ public sealed class EngineHost : IDisposable
         }
     }
 
-    async Task<string?> RestoreAsync(string? session, CancellationToken ct)
-    {
-        if (Store is not { } store || session is null)
-        {
-            return null;
-        }
-        if (session == loadedSession)
-        {
-            return "in memory";
-        }
-        if (!store.Has(session))
-        {
-            return "new";
-        }
-        try
-        {
-            await client.JsonAsync(HttpMethod.Post, "/slots/0?action=restore", new JsonObject { ["filename"] = KvStore.FileName(session) }, ct);
-            store.Touch(session);
-            return "restored";
-        }
-        catch (Exception error) when (error is LlamaException or HttpRequestException)
-        {
-            store.Remove(session);
-            return "restore failed";
-        }
-    }
-
-    async Task SaveAsync(string? session)
-    {
-        if (Store is not { } store || session is null)
-        {
-            return;
-        }
-        try
-        {
-            await client.JsonAsync(HttpMethod.Post, "/slots/0?action=save", new JsonObject { ["filename"] = KvStore.FileName(session) }, CancellationToken.None);
-            store.Touch(session);
-            store.Evict();
-        }
-        catch (Exception error) when (error is LlamaException or HttpRequestException or IOException)
-        {
-            store.Remove(session);
-            LastCache = "save failed";
-        }
-    }
+    void Record(string type, JsonObject fields) => Recorded?.Invoke(type, fields);
 }

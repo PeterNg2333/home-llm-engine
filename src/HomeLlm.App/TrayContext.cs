@@ -1,3 +1,4 @@
+using HomeLlm.Core.Engine;
 using HomeLlm.Core.Gateway;
 
 namespace HomeLlm.App;
@@ -18,7 +19,7 @@ sealed class TrayContext : ApplicationContext
         panel = new PanelForm(service, ExitAsync);
         tray = new NotifyIcon
         {
-            Icon = StateIcon.For("stopped"),
+            Icon = StateIcon.For(EngineState.Stopped),
             Text = "HomeLlm",
             Visible = true,
             ContextMenuStrip = new ContextMenuStrip(),
@@ -61,7 +62,7 @@ sealed class TrayContext : ApplicationContext
                 return;
             }
             tray.Icon = StateIcon.For(status.Engine.State);
-            var text = $"HomeLlm: {status.Engine.State}" + (status.Engine.Profile is { } profile ? $" {profile}" : "");
+            var text = $"HomeLlm: {status.Engine.State.ToString().ToLowerInvariant()}" + (status.Engine.Profile is { } profile ? $" {profile}" : "");
             tray.Text = text.Length > 127 ? text[..127] : text;
             panel.Apply(status);
         }

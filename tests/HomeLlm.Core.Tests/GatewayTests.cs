@@ -6,6 +6,7 @@ using HomeLlm.Core.Config;
 using HomeLlm.Core.Engine;
 using HomeLlm.Core.Gateway;
 using HomeLlm.Core.KvCache;
+using HomeLlm.Core.Records;
 using HomeLlm.Core.Tunnel;
 
 namespace HomeLlm.Core.Tests;
@@ -128,6 +129,23 @@ public sealed class GatewayTests : IAsyncLifetime
         await engine.StopAsync();
         using var response = await PostAsync("/v1/call", new JsonObject { ["prompt"] = "x" });
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task RequestsAreRecordedWithoutPromptsOrRawSessionIds()
+    {
+        await CallAsync("secret-session");
+        using var failed = await PostAsync("/v1/call", new JsonObject());
+        await service.Records.DisposeAsync();
+        var records = RecordStore.Read(config.DatabasePath, DateTimeOffset.MinValue);
+        Assert.Equal("start", records.Events[0].Type);
+        Assert.Equal([200, 400], records.Requests.Select(r => r.Status));
+        Assert.Equal("new", records.Requests[0].Cache);
+        Assert.Equal("stop", records.Requests[0].Finish);
+        Assert.Equal(8, records.Requests[0].Session!.Length);
+        Assert.Contains("prompt", records.Requests[1].Error);
+        var raw = File.ReadAllBytes(config.DatabasePath);
+        Assert.Equal(-1, raw.AsSpan().IndexOf("secret-session"u8));
     }
 
     [Fact]

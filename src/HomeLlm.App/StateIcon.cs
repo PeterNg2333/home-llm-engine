@@ -1,20 +1,21 @@
 using System.Drawing.Drawing2D;
+using HomeLlm.Core.Engine;
 
 namespace HomeLlm.App;
 
 static class StateIcon
 {
-    static readonly Dictionary<string, Icon> Cache = [];
+    static readonly Dictionary<EngineState, Icon> Cache = [];
 
-    public static Color ColorOf(string state) => state switch
+    public static Color ColorOf(EngineState state) => state switch
     {
-        "ready" => Color.FromArgb(46, 160, 67),
-        "loading" or "restarting" => Color.FromArgb(210, 153, 34),
-        "failed" => Color.FromArgb(207, 34, 46),
+        EngineState.Ready => Color.FromArgb(46, 160, 67),
+        EngineState.Loading or EngineState.Restarting => Color.FromArgb(210, 153, 34),
+        EngineState.Failed => Color.FromArgb(207, 34, 46),
         _ => Color.FromArgb(110, 118, 129),
     };
 
-    public static Icon For(string state)
+    public static Icon For(EngineState state)
     {
         if (Cache.TryGetValue(state, out var icon))
         {

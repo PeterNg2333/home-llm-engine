@@ -55,5 +55,10 @@
   },
   "logs": {
     "keep": 10
+  },
+  "records": {
+    "enabled": true,
+    "sampleSeconds": 60,
+    "keepDays": 30
   }
 }

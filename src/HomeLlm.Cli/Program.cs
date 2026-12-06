@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using HomeLlm.Core.Config;
 using HomeLlm.Core.Download;
 using HomeLlm.Core.Gateway;
+using HomeLlm.Core.Records;
 
 const string Usage = """
     Usage: homellm <command>
@@ -20,6 +21,9 @@ const string Usage = """
       tunnel start | stop
       kv clear                          delete all KV cache snapshots
       key                               print the gateway API key
+      report [--hours n | --all]        summarise data/homellm.db (default: last 24 hours)
+      soak [--hours n] [--pause s] [--workers n]
+                                        send mixed agent and one-shot traffic for a soak test
       shutdown                          stop tunnel, model and service
     """;
 
@@ -27,7 +31,7 @@ try
 {
     return await RunAsync(args);
 }
-catch (Exception error) when (error is InvalidOperationException or ArgumentException or InvalidDataException or IOException or HttpRequestException)
+catch (Exception error) when (error is InvalidOperationException or ArgumentException or InvalidDataException or IOException or HttpRequestException or FormatException)
 {
     Console.Error.WriteLine(error.Message);
     return 1;
@@ -87,6 +91,24 @@ static async Task<int> RunAsync(string[] args)
             break;
         case "call" when target is not null:
             return await CallAsync(config, target, args);
+        case "report":
+            var since = args.Contains("--all")
+                ? DateTimeOffset.MinValue
+                : DateTimeOffset.Now.AddHours(-double.Parse(Option(args, "--hours") ?? "24", System.Globalization.CultureInfo.InvariantCulture));
+            var records = RecordStore.Read(config.DatabasePath, since);
+            Console.WriteLine(RecordReport.Build(records, TimeSpan.FromSeconds(Math.Max(config.App.Records.SampleSeconds, 1))));
+            break;
+        case "soak":
+        {
+            using var cancel = CancelOnCtrlC();
+            var soak = new Soak(
+                config,
+                TimeSpan.FromHours(double.Parse(Option(args, "--hours") ?? "8", System.Globalization.CultureInfo.InvariantCulture)),
+                TimeSpan.FromSeconds(double.Parse(Option(args, "--pause") ?? "5", System.Globalization.CultureInfo.InvariantCulture)),
+                int.Parse(Option(args, "--workers") ?? "1", System.Globalization.CultureInfo.InvariantCulture),
+                Environment.TickCount);
+            return await soak.RunAsync(cancel.Token);
+        }
         default:
             Console.Error.WriteLine(Usage);
             return 1;

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using HomeLlm.Core.Download;
+using HomeLlm.Core.Engine;
 using HomeLlm.Core.Gateway;
 using Microsoft.Win32;
 
@@ -37,7 +38,7 @@ sealed class PanelForm : Form
         this.service = service;
         this.exit = exit;
         Text = "HomeLlm";
-        Icon = StateIcon.For("ready");
+        Icon = StateIcon.For(EngineState.Ready);
         Font = new Font("Segoe UI", 9);
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
@@ -226,11 +227,11 @@ sealed class PanelForm : Form
 
     void UpdateButtons()
     {
-        var state = last?.Engine.State ?? "stopped";
+        var state = last?.Engine.State ?? EngineState.Stopped;
         var selected = profiles.SelectedItem as string;
         var downloaded = last?.Profiles.FirstOrDefault(p => p.Reference == selected)?.Downloaded ?? false;
-        load.Enabled = state is "stopped" or "failed" && downloaded && downloading is null;
-        unload.Enabled = state is not "stopped";
+        load.Enabled = state is EngineState.Stopped or EngineState.Failed && downloaded && downloading is null;
+        unload.Enabled = state is not EngineState.Stopped;
         download.Enabled = downloading is not null || !downloaded;
     }
 
@@ -271,7 +272,7 @@ sealed class PanelForm : Form
         label.Text = $"{used:0.0} / {total:0.0} GiB";
     }
 
-    static string Title(string state) => char.ToUpperInvariant(state[0]) + state[1..];
+    static string Title(EngineState state) => state.ToString();
 
     static GroupBox Section(string title, Control content) => new()
     {

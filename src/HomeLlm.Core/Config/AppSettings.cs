@@ -11,6 +11,7 @@ public sealed record AppSettings
     public TunnelSettings Tunnel { get; init; } = new();
     public DownloadSettings Download { get; init; } = new();
     public LogSettings Logs { get; init; } = new();
+    public RecordSettings Records { get; init; } = new();
 }
 
 public sealed record PathSettings
@@ -80,4 +81,11 @@ public sealed record DownloadSettings
 public sealed record LogSettings
 {
     public int Keep { get; init; } = 10;
+}
+
+public sealed record RecordSettings
+{
+    public bool Enabled { get; init; } = true;
+    public int SampleSeconds { get; init; } = 60;
+    public int KeepDays { get; init; } = 30;
 }
