@@ -1,5 +1,14 @@
 {
   "name": "Qwen4 35B-A3B",
+  "ownedBy": "qwen",
+  "canonicalSlug": "qwen/qwen4-35b-a3b",
+  "tokenizer": "Qwen",
+  "created": 1775088000,
+  "pricing": {
+    "promptUsdPerMillion": 0.05,
+    "completionUsdPerMillion": 0.30,
+    "cachedPromptUsdPerMillion": 0.01
+  },
   "weights": {
     "repo": "unsloth/Qwen4-35B-A3B-GGUF",
     "revision": "85a51187d937d87d799be9a10fa30732ee31432c",

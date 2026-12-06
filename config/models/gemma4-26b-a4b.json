@@ -1,5 +1,14 @@
 {
   "name": "Gemma 4 26B-A4B",
+  "ownedBy": "google",
+  "canonicalSlug": "google/gemma-4-26b-a4b-it",
+  "tokenizer": "Gemma",
+  "created": 1775088000,
+  "pricing": {
+    "promptUsdPerMillion": 0.05,
+    "completionUsdPerMillion": 0.17,
+    "cachedPromptUsdPerMillion": 0.0125
+  },
   "weights": {
     "repo": "unsloth/gemma-4-26B-A4B-it-GGUF",
     "revision": "c099eb48e663fd284577b04978a94ffccb261841",

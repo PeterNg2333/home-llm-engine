@@ -7,6 +7,7 @@ Updated 2026-12-06.
 - .NET 10 solution `HomeLlm.slnx`: `HomeLlm.Core`, `HomeLlm.App` (WinForms tray app, published as one file `dist/HomeLlm.exe`), tests and a fake `llama-server`.
 - The engine is llama.cpp `llama-server` (C++/CUDA) run as a child process; there is no Python.
 - Records (requests, samples, engine events) go to SQLite at `data/homellm.db` when `records.enabled` is `true` (off by default in `config/app.json`); open it with any SQLite tool.
+- Token and relative cloud cost counters are always recorded to SQLite at `data/usage.db` (independent of `records.enabled`) and served via `GET /v1/usage` and `GET /v1/key`. Supported models/profiles with OpenAI + OpenRouter metadata and cloud reference pricing (`config/models/*.json`) are served via `GET /v1/models` and `GET /v1/models/{id}` even while the engine is stopped.
 - The Python prototype was replaced; no Python is needed.
 - No LICENSE, on purpose: contributions are not accepted.
 - The command line (`homellm.exe`, with `report` and `soak`) was removed on 2026-12-06; the owner only wants the app.
@@ -33,7 +34,8 @@ Updated 2026-12-06.
 
 ## Verified on an RTX 5070 Ti 16 GB, 32 GiB RAM
 
-- 32 tests pass, including lifecycle tests that crash a fake `llama-server` process, keep-alive tests, and Tailscale status parsing tests.
+- 40 tests pass, including lifecycle tests that crash a fake `llama-server` process, keep-alive tests, Tailscale status parsing tests, and OpenAI/OpenRouter models & usage tracking tests.
+- `GET /v1/models`, `GET /v1/models/{id}`, `GET /v1/usage`, and `GET /v1/key`: verified live on `127.0.0.1:8089` with `dist/HomeLlm.exe` and `qwen4-35b-a3b/vision-28k` (cold, KV-cached multi-turn with `cached_tokens` and `cache_savings`, streaming SSE, and `/v1/call`).
 - `qwen4-35b-a3b/vision-28k` (replaces `vision-8k`, `q4_0` KV, `--n-cpu-moe 12`, CPU image encoder): verified end to end through the gateway with 18.8K prompt tokens + PNG image (~2,118 t/s prompt, ~63.5 t/s gen, 15.2 / 15.9 GiB VRAM, 15.8 GiB model RAM).
 - Tailscale with Surfshark connected on both PCs: a second Windows PC got `/health` and a `/v1/call` answer through the tailnet.
 - Keep-alive: a 2,000-token `/v1/call` sent its first byte (a space) at 20 s and finished at 24.7 s with valid JSON, locally and through `tailscale serve`.

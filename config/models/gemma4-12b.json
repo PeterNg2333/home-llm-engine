@@ -1,5 +1,14 @@
 {
   "name": "Gemma 4 12B",
+  "ownedBy": "google",
+  "canonicalSlug": "google/gemma-4-12b-it",
+  "tokenizer": "Gemma",
+  "created": 1775088000,
+  "pricing": {
+    "promptUsdPerMillion": 0.05,
+    "completionUsdPerMillion": 0.15,
+    "cachedPromptUsdPerMillion": 0.0125
+  },
   "weights": {
     "repo": "unsloth/gemma-4-12B-it-GGUF",
     "revision": "fc034cfff751157913579611efad8462ac1be606",

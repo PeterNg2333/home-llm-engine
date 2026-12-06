@@ -38,6 +38,7 @@ public sealed class HomeConfig
     public string LogsDir => Path.Combine(DataDir, "logs");
     public string StateDir => Path.Combine(DataDir, "state");
     public string DatabasePath => Path.Combine(DataDir, "homellm.db");
+    public string UsageDatabasePath => Path.Combine(DataDir, "usage.db");
     public string ServerPath => Path.Combine(RuntimeDir, App.Runtime.Tag, App.Runtime.Server);
     public string CloudflaredPath => Path.Combine(RuntimeDir, "cloudflared", "cloudflared.exe");
 

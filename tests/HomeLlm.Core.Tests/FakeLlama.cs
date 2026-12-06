@@ -22,6 +22,8 @@ sealed class FakeLlama : IAsyncDisposable
     public string? SaveDirectory { get; set; }
     public TimeSpan ChatDelay { get; set; }
     public int ChatStatus { get; set; } = 200;
+    public string ChatResponse { get; set; } = "{\"choices\":[{\"message\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}],\"usage\":{}}";
+    public string StreamResponse { get; set; } = "data: {\"a\":1}\n\ndata: [DONE]\n\n";
     public Uri Url { get; private set; } = new("http://127.0.0.1");
 
     public static async Task<FakeLlama> StartAsync()
@@ -62,13 +64,13 @@ sealed class FakeLlama : IAsyncDisposable
         else if (body?["stream"]?.GetValue<bool>() == true)
         {
             context.Response.ContentType = "text/event-stream";
-            await context.Response.WriteAsync("data: {\"a\":1}\n\ndata: [DONE]\n\n");
+            await context.Response.WriteAsync(StreamResponse);
         }
         else
         {
             await Task.Delay(ChatDelay);
             context.Response.ContentType = "application/json";
-            await context.Response.WriteAsync("{\"choices\":[{\"message\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}],\"usage\":{}}");
+            await context.Response.WriteAsync(ChatResponse);
         }
     }
 

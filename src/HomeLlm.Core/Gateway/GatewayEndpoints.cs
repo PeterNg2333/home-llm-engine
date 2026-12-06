@@ -1,8 +1,10 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using HomeLlm.Core.Config;
 using HomeLlm.Core.Engine;
 using HomeLlm.Core.Records;
 using Microsoft.AspNetCore.Http;
@@ -10,17 +12,43 @@ using Microsoft.AspNetCore.Http.Features;
 
 namespace HomeLlm.Core.Gateway;
 
-sealed class GatewayEndpoints(EngineHost engine, RecordStore records, TimeSpan keepAlive)
+sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore records, UsageStore usage, TimeSpan keepAlive)
 {
+    static readonly string[] SupportedParameters =
+    [
+        "max_tokens",
+        "temperature",
+        "top_p",
+        "top_k",
+        "stop",
+        "stream",
+        "stream_options",
+        "tools",
+        "tool_choice",
+        "response_format",
+        "seed",
+        "frequency_penalty",
+        "presence_penalty",
+        "reasoning_effort",
+    ];
+
     public async Task RouteAsync(HttpContext context)
     {
-        switch ((context.Request.Method, context.Request.Path.Value))
+        var method = context.Request.Method;
+        var path = context.Request.Path.Value ?? "";
+        switch ((method, path))
         {
             case ("GET", "/health"):
                 await HttpHost.WriteJson(context, 200, new { state = engine.State, profile = engine.Profile });
                 break;
             case ("GET", "/v1/models"):
-                await HttpHost.WriteJson(context, 200, await engine.GetAsync("/v1/models", context.RequestAborted) ?? new JsonObject());
+                await ModelsAsync(context);
+                break;
+            case ("GET", "/v1/usage"):
+                await UsageAsync(context);
+                break;
+            case ("GET", "/v1/key"):
+                await KeyAsync(context);
                 break;
             case ("POST", "/v1/chat/completions"):
                 await RecordAsync(context, "chat", ChatAsync);
@@ -29,6 +57,11 @@ sealed class GatewayEndpoints(EngineHost engine, RecordStore records, TimeSpan k
                 await RecordAsync(context, "call", CallAsync);
                 break;
             default:
+                if (method == "GET" && path.StartsWith("/v1/models/", StringComparison.Ordinal) && path.Length > "/v1/models/".Length)
+                {
+                    await ModelAsync(context, Uri.UnescapeDataString(path["/v1/models/".Length..]));
+                    break;
+                }
                 throw new HttpProblem(404, "Unknown endpoint");
         }
     }
@@ -81,6 +114,223 @@ sealed class GatewayEndpoints(EngineHost engine, RecordStore records, TimeSpan k
         return payload;
     }
 
+    Task ModelsAsync(HttpContext context)
+    {
+        var query = context.Request.Query;
+        var loadedFilter = OptionalBool(query, "loaded");
+        var downloadedFilter = OptionalBool(query, "downloaded");
+        var includeText = MatchesOutputModalities(query["output_modalities"].FirstOrDefault());
+
+        var data = new JsonArray();
+        if (includeText)
+        {
+            foreach (var profile in config.Profiles.OrderBy(p => p.Reference, StringComparer.Ordinal))
+            {
+                var loaded = IsLoaded(profile);
+                var downloaded = !config.MissingFiles(profile).Any();
+                if (loadedFilter is { } wantLoaded && loaded != wantLoaded)
+                {
+                    continue;
+                }
+                if (downloadedFilter is { } wantDownloaded && downloaded != wantDownloaded)
+                {
+                    continue;
+                }
+                data.Add(ModelObject(profile, loaded, downloaded));
+            }
+        }
+
+        return HttpHost.WriteJson(context, 200, new JsonObject
+        {
+            ["object"] = "list",
+            ["data"] = data,
+        });
+    }
+
+    Task ModelAsync(HttpContext context, string id)
+    {
+        var profile = config.Profiles.FirstOrDefault(p => string.Equals(p.Reference, id, StringComparison.Ordinal))
+            ?? throw new HttpProblem(404, $"Unknown model '{id}'");
+        return HttpHost.WriteJson(context, 200, ModelObject(profile, IsLoaded(profile), !config.MissingFiles(profile).Any()));
+    }
+
+    Task UsageAsync(HttpContext context)
+    {
+        var query = context.Request.Query;
+        var startTime = OptionalUnixSeconds(query, "start_time");
+        var endTime = OptionalUnixSeconds(query, "end_time");
+        if (startTime is { } s && endTime is { } e && e < s)
+        {
+            throw new HttpProblem(400, "end_time must be greater than or equal to start_time");
+        }
+        var modelFilter = query["model"].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(modelFilter))
+        {
+            modelFilter = null;
+        }
+
+        var summary = usage.Summarize(startTime, endTime, modelFilter);
+        var models = new JsonArray();
+        foreach (var item in summary.Models)
+        {
+            var spec = LookupModel(item.Model);
+            var pricing = spec?.Pricing ?? new ModelPricing();
+            models.Add(new JsonObject
+            {
+                ["object"] = "model_usage",
+                ["model"] = item.Model,
+                ["canonical_slug"] = spec?.CanonicalSlug ?? item.Model,
+                ["requests"] = item.Requests,
+                ["prompt_tokens"] = item.PromptTokens,
+                ["prompt_tokens_details"] = new JsonObject
+                {
+                    ["cached_tokens"] = item.CachedTokens,
+                    ["uncached_tokens"] = item.UncachedTokens,
+                },
+                ["completion_tokens"] = item.CompletionTokens,
+                ["total_tokens"] = item.TotalTokens,
+                ["cached_tokens"] = item.CachedTokens,
+                ["cache_hit_ratio"] = item.CacheHitRatio,
+                ["cost"] = item.TotalCost,
+                ["cost_details"] = new JsonObject
+                {
+                    ["prompt_cost"] = item.PromptCost,
+                    ["cached_prompt_cost"] = item.CachedPromptCost,
+                    ["completion_cost"] = item.CompletionCost,
+                    ["cache_savings"] = item.CacheSavings,
+                },
+                ["pricing"] = PricingObject(pricing),
+            });
+        }
+
+        var response = new JsonObject
+        {
+            ["object"] = "usage",
+            ["unlimited"] = true,
+            ["currency"] = "USD",
+            ["limit"] = null,
+            ["limit_remaining"] = null,
+            ["limit_reset"] = null,
+            ["is_free_tier"] = false,
+            ["start_time"] = startTime,
+            ["end_time"] = endTime,
+            ["usage"] = summary.TotalCost,
+            ["usage_daily"] = summary.UsageDaily,
+            ["usage_weekly"] = summary.UsageWeekly,
+            ["usage_monthly"] = summary.UsageMonthly,
+            ["requests"] = summary.Requests,
+            ["prompt_tokens"] = summary.PromptTokens,
+            ["prompt_tokens_details"] = new JsonObject
+            {
+                ["cached_tokens"] = summary.CachedTokens,
+                ["uncached_tokens"] = summary.UncachedTokens,
+            },
+            ["completion_tokens"] = summary.CompletionTokens,
+            ["total_tokens"] = summary.TotalTokens,
+            ["cached_tokens"] = summary.CachedTokens,
+            ["cache_hit_ratio"] = summary.CacheHitRatio,
+            ["cost"] = summary.TotalCost,
+            ["cost_details"] = new JsonObject
+            {
+                ["prompt_cost"] = summary.PromptCost,
+                ["cached_prompt_cost"] = summary.CachedPromptCost,
+                ["completion_cost"] = summary.CompletionCost,
+                ["cache_savings"] = summary.CacheSavings,
+            },
+            ["data"] = models,
+        };
+
+        return HttpHost.WriteJson(context, 200, response);
+    }
+
+    Task KeyAsync(HttpContext context)
+    {
+        var summary = usage.Summarize();
+        return HttpHost.WriteJson(context, 200, new JsonObject
+        {
+            ["data"] = new JsonObject
+            {
+                ["label"] = "home-llm",
+                ["usage"] = summary.TotalCost,
+                ["usage_daily"] = summary.UsageDaily,
+                ["usage_weekly"] = summary.UsageWeekly,
+                ["usage_monthly"] = summary.UsageMonthly,
+                ["limit"] = null,
+                ["limit_remaining"] = null,
+                ["limit_reset"] = null,
+                ["is_free_tier"] = false,
+            },
+        });
+    }
+
+    JsonObject ModelObject(ProfileRef profile, bool loaded, bool downloaded)
+    {
+        var model = profile.Model;
+        var inputModalities = profile.Spec.Vision
+            ? new JsonArray("text", "image")
+            : new JsonArray("text");
+        var parameters = new JsonArray();
+        foreach (var parameter in SupportedParameters)
+        {
+            parameters.Add(parameter);
+        }
+
+        return new JsonObject
+        {
+            ["id"] = profile.Reference,
+            ["object"] = "model",
+            ["created"] = model.Created,
+            ["owned_by"] = string.IsNullOrWhiteSpace(model.OwnedBy) ? "home-llm" : model.OwnedBy,
+            ["canonical_slug"] = string.IsNullOrWhiteSpace(model.CanonicalSlug) ? profile.Reference : model.CanonicalSlug,
+            ["name"] = $"{model.Name} ({profile.Name})",
+            ["description"] = profile.Spec.Description,
+            ["context_length"] = profile.Spec.Context,
+            ["architecture"] = new JsonObject
+            {
+                ["modality"] = profile.Spec.Vision ? "text+image->text" : "text->text",
+                ["input_modalities"] = inputModalities,
+                ["output_modalities"] = new JsonArray("text"),
+                ["tokenizer"] = string.IsNullOrWhiteSpace(model.Tokenizer) ? "Other" : model.Tokenizer,
+                ["instruct_type"] = null,
+            },
+            ["pricing"] = PricingObject(model.Pricing),
+            ["top_provider"] = new JsonObject
+            {
+                ["context_length"] = profile.Spec.Context,
+                ["max_completion_tokens"] = null,
+                ["is_moderated"] = false,
+            },
+            ["per_request_limits"] = null,
+            ["supported_parameters"] = parameters,
+            ["local"] = new JsonObject
+            {
+                ["model_id"] = model.Id,
+                ["profile"] = profile.Name,
+                ["loaded"] = loaded,
+                ["downloaded"] = downloaded,
+                ["kv_cache"] = profile.Spec.KvCache,
+            },
+        };
+    }
+
+    static JsonObject PricingObject(ModelPricing pricing) => new()
+    {
+        ["prompt"] = ModelPricing.FormatPerToken(pricing.PromptPerToken),
+        ["completion"] = ModelPricing.FormatPerToken(pricing.CompletionPerToken),
+        ["input_cache_read"] = ModelPricing.FormatPerToken(pricing.CachedPromptPerToken),
+        ["request"] = "0",
+        ["image"] = "0",
+    };
+
+    bool IsLoaded(ProfileRef profile) =>
+        engine.State == EngineState.Ready && string.Equals(engine.Profile, profile.Reference, StringComparison.Ordinal);
+
+    ModelSpec? LookupModel(string reference)
+    {
+        var id = reference.Split('/', 2)[0];
+        return config.Models.TryGetValue(id, out var model) ? model : null;
+    }
+
     async Task ChatAsync(HttpContext context, RequestRecord record)
     {
         var body = await HttpHost.ReadObjectAsync(context);
@@ -97,7 +347,13 @@ sealed class GatewayEndpoints(EngineHost engine, RecordStore records, TimeSpan k
                 record.Cache = slot.Cache;
                 using var upstream = await slot.Client.SendAsync(HttpMethod.Post, "/v1/chat/completions", body, slot.Token);
                 var text = await upstream.Content.ReadAsStringAsync(slot.Token);
-                RecordResult(record, Parse(text));
+                var parsed = Parse(text);
+                var cost = RecordUsage(record, slot.Profile, "chat", parsed?["usage"], parsed?["timings"], parsed);
+                if (parsed is JsonObject root && cost is { } tokenCost && (record.PromptTokens is not null || record.CompletionTokens is not null))
+                {
+                    EnrichUsageObject(root, record, tokenCost);
+                    return root.ToJsonString();
+                }
                 return text;
             }, context.RequestAborted));
             return;
@@ -114,7 +370,9 @@ sealed class GatewayEndpoints(EngineHost engine, RecordStore records, TimeSpan k
             await using var source = await upstream.Content.ReadAsStreamAsync(slot.Token);
             using var reader = new StreamReader(source, Encoding.UTF8);
             var began = Stopwatch.GetTimestamp();
-            string? final = null;
+            string? usageLine = null;
+            string? timingsLine = null;
+            string? finishLine = null;
             while (await reader.ReadLineAsync(slot.Token) is { } line)
             {
                 await context.Response.WriteAsync(line + "\n", slot.Token);
@@ -125,14 +383,31 @@ sealed class GatewayEndpoints(EngineHost engine, RecordStore records, TimeSpan k
                 else if (line.StartsWith("data: {", StringComparison.Ordinal))
                 {
                     record.FirstChunkMs ??= Math.Round(Stopwatch.GetElapsedTime(began).TotalMilliseconds);
-                    if (line.Contains("\"timings\"", StringComparison.Ordinal) || line.Contains("\"usage\"", StringComparison.Ordinal))
+                    if (line.Contains("\"usage\"", StringComparison.Ordinal))
                     {
-                        final = line;
+                        usageLine = line;
+                    }
+                    if (line.Contains("\"timings\"", StringComparison.Ordinal))
+                    {
+                        timingsLine = line;
+                    }
+                    if (line.Contains("\"finish_reason\"", StringComparison.Ordinal)
+                        && !line.Contains("\"finish_reason\":null", StringComparison.Ordinal)
+                        && !line.Contains("\"finish_reason\": null", StringComparison.Ordinal))
+                    {
+                        finishLine = line;
                     }
                 }
             }
             await context.Response.Body.FlushAsync(slot.Token);
-            RecordResult(record, final is null ? null : Parse(final["data: ".Length..]));
+            var usageNode = ParseDataLine(usageLine);
+            var timingsNode = timingsLine == usageLine ? usageNode : ParseDataLine(timingsLine);
+            var finishNode = finishLine == usageLine
+                ? usageNode
+                : finishLine == timingsLine
+                    ? timingsNode
+                    : ParseDataLine(finishLine);
+            RecordUsage(record, slot.Profile, "chat", usageNode?["usage"], timingsNode?["timings"], finishNode ?? usageNode ?? timingsNode);
             return true;
         }, context.RequestAborted);
     }
@@ -149,10 +424,10 @@ sealed class GatewayEndpoints(EngineHost engine, RecordStore records, TimeSpan k
             record.WaitMs = Math.Round(slot.Waited.TotalMilliseconds);
             record.Cache = slot.Cache;
             var result = await slot.Client.JsonAsync(HttpMethod.Post, "/v1/chat/completions", payload, slot.Token);
-            RecordResult(record, result);
+            var cost = RecordUsage(record, slot.Profile, "call", result?["usage"], result?["timings"], result);
             var choice = result?["choices"]?[0];
             var message = choice?["message"];
-            return new JsonObject
+            var response = new JsonObject
             {
                 ["text"] = message?["content"]?.GetValue<string>() ?? "",
                 ["reasoning"] = message?["reasoning_content"]?.GetValue<string>() ?? "",
@@ -160,8 +435,112 @@ sealed class GatewayEndpoints(EngineHost engine, RecordStore records, TimeSpan k
                 ["usage"] = result?["usage"]?.DeepClone(),
                 ["timings"] = result?["timings"]?.DeepClone(),
                 ["cache"] = record.Cache,
-            }.ToJsonString();
+            };
+            if (cost is { } tokenCost && (record.PromptTokens is not null || record.CompletionTokens is not null))
+            {
+                EnrichUsageObject(response, record, tokenCost);
+            }
+            return response.ToJsonString();
         }, context.RequestAborted));
+    }
+
+    TokenCost? RecordUsage(
+        RequestRecord record,
+        string? profile,
+        string endpoint,
+        JsonNode? usageNode,
+        JsonNode? timingsNode,
+        JsonNode? rootNode)
+    {
+        var (promptTokens, cachedTokens, completionTokens) = ExtractTokens(usageNode, timingsNode);
+        record.PromptTokens = promptTokens;
+        record.CompletionTokens = completionTokens;
+        record.CachedTokens = cachedTokens;
+        record.PromptMs = Number(timingsNode?["prompt_ms"]);
+        record.PredictedMs = Number(timingsNode?["predicted_ms"]);
+        record.GenTps = Number(timingsNode?["predicted_per_second"]);
+        record.Finish = rootNode?["choices"]?[0]?["finish_reason"] is JsonValue finish && finish.TryGetValue<string>(out var reason)
+            ? reason
+            : null;
+
+        var model = string.IsNullOrWhiteSpace(profile) ? engine.Profile ?? "unknown" : profile;
+        var pricing = LookupModel(model)?.Pricing ?? new ModelPricing();
+        var cost = UsageStore.CalculateCost(pricing, promptTokens ?? 0, cachedTokens ?? 0, completionTokens ?? 0);
+        usage.Record(new UsageEntry(
+            DateTimeOffset.UtcNow,
+            model,
+            endpoint,
+            promptTokens ?? 0,
+            cachedTokens ?? 0,
+            completionTokens ?? 0,
+            cost));
+        return cost;
+    }
+
+    static (int? PromptTokens, int? CachedTokens, int? CompletionTokens) ExtractTokens(JsonNode? usageNode, JsonNode? timingsNode)
+    {
+        var usagePrompt = IntNumber(usageNode?["prompt_tokens"]);
+        var usageCached = IntNumber(usageNode?["prompt_tokens_details"]?["cached_tokens"]);
+        var usageCompletion = IntNumber(usageNode?["completion_tokens"]);
+        var timingsPromptN = IntNumber(timingsNode?["prompt_n"]);
+        var timingsCacheN = IntNumber(timingsNode?["cache_n"]);
+        var timingsPredictedN = IntNumber(timingsNode?["predicted_n"]);
+
+        int? cached = usageCached is not null || timingsCacheN is not null
+            ? Math.Max(usageCached ?? 0, timingsCacheN ?? 0)
+            : null;
+
+        int? prompt;
+        if (usagePrompt is { } up)
+        {
+            prompt = timingsPromptN is { } pn && timingsCacheN is { } cn && cn > 0 && up == pn
+                ? pn + cn
+                : up;
+        }
+        else if (timingsPromptN is not null || timingsCacheN is not null)
+        {
+            prompt = (timingsPromptN ?? 0) + (timingsCacheN ?? 0);
+        }
+        else
+        {
+            prompt = null;
+        }
+
+        if (prompt is { } p && cached is { } c)
+        {
+            cached = Math.Clamp(c, 0, Math.Max(0, p));
+        }
+
+        var completion = usageCompletion ?? timingsPredictedN;
+        return (prompt, cached, completion);
+    }
+
+    static void EnrichUsageObject(JsonObject root, RequestRecord record, TokenCost cost)
+    {
+        if (root["usage"] is not JsonObject usageObj)
+        {
+            usageObj = new JsonObject();
+            root["usage"] = usageObj;
+        }
+        var promptTokens = Math.Max(0, record.PromptTokens ?? 0);
+        var cachedTokens = Math.Clamp(record.CachedTokens ?? 0, 0, promptTokens);
+        var completionTokens = Math.Max(0, record.CompletionTokens ?? 0);
+        usageObj["prompt_tokens"] = promptTokens;
+        usageObj["completion_tokens"] = completionTokens;
+        usageObj["total_tokens"] = promptTokens + completionTokens;
+        if (usageObj["prompt_tokens_details"] is not JsonObject details)
+        {
+            details = new JsonObject();
+            usageObj["prompt_tokens_details"] = details;
+        }
+        details["cached_tokens"] = cachedTokens;
+        usageObj["cost"] = Math.Round((double)cost.TotalCost, 10);
+        usageObj["cost_details"] = new JsonObject
+        {
+            ["upstream_inference_prompt_cost"] = Math.Round((double)cost.PromptCost, 10),
+            ["upstream_inference_cached_prompt_cost"] = Math.Round((double)cost.CachedPromptCost, 10),
+            ["upstream_inference_completions_cost"] = Math.Round((double)cost.CompletionCost, 10),
+        };
     }
 
     async Task RespondJsonAsync(HttpContext context, RequestRecord record, Task<string> body)
@@ -222,23 +601,57 @@ sealed class GatewayEndpoints(EngineHost engine, RecordStore records, TimeSpan k
         }
     }
 
-    static string Truncate(string message) => message.Length > 300 ? message[..300] : message;
-
-    static void RecordResult(RequestRecord record, JsonNode? result)
+    static bool? OptionalBool(IQueryCollection query, string name)
     {
-        var usage = result?["usage"];
-        var timings = result?["timings"];
-        record.PromptTokens = (int?)Number(usage?["prompt_tokens"]);
-        record.CompletionTokens = (int?)Number(usage?["completion_tokens"]);
-        record.CachedTokens = (int?)Number(timings?["cache_n"]);
-        record.PromptMs = Number(timings?["prompt_ms"]);
-        record.PredictedMs = Number(timings?["predicted_ms"]);
-        record.GenTps = Number(timings?["predicted_per_second"]);
-        record.Finish = result?["choices"]?[0]?["finish_reason"] is JsonValue finish && finish.TryGetValue<string>(out var reason) ? reason : null;
+        var raw = query[name].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+        return bool.TryParse(raw, out var value)
+            ? value
+            : throw new HttpProblem(400, $"{name} must be true or false");
     }
+
+    static long? OptionalUnixSeconds(IQueryCollection query, string name)
+    {
+        var raw = query[name].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+        return long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) && value >= 0
+            ? value
+            : throw new HttpProblem(400, $"{name} must be a non-negative Unix timestamp in seconds");
+    }
+
+    static bool MatchesOutputModalities(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return true;
+        }
+        foreach (var part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (part.Equals("text", StringComparison.OrdinalIgnoreCase)
+                || part.Equals("all", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static string Truncate(string message) => message.Length > 300 ? message[..300] : message;
 
     static double? Number(JsonNode? value) =>
         value is JsonValue number && number.TryGetValue<double>(out var parsed) ? Math.Round(parsed, 1) : null;
+
+    static int? IntNumber(JsonNode? value) =>
+        value is JsonValue number && number.TryGetValue<double>(out var parsed) ? (int)Math.Round(parsed) : null;
+
+    static JsonNode? ParseDataLine(string? line) =>
+        line is null || !line.StartsWith("data: ", StringComparison.Ordinal) ? null : Parse(line["data: ".Length..]);
 
     static JsonNode? Parse(string text)
     {

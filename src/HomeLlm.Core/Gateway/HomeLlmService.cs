@@ -36,10 +36,11 @@ public sealed class HomeLlmService : IAsyncDisposable
         Tunnel = tunnel;
         Tailscale = new TailscaleHost(() => GatewayPort > 0 ? GatewayPort : Config.App.Gateway.Port);
         Records = new RecordStore(config.DatabasePath, config.App.Records.KeepDays, config.App.Records.Enabled);
+        Usage = new UsageStore(config.UsageDatabasePath);
         engine.Recorded += Records.Event;
         sampler = new Sampler(engine, tunnel, Records);
         var maxBody = config.App.Gateway.MaxBodyMib * (1L << 20);
-        gateway = HttpHost.Build(config.App.Gateway.Port, maxBody, config.Secret("api_key"), new GatewayEndpoints(engine, Records, TimeSpan.FromSeconds(config.App.Gateway.KeepAliveSeconds)).RouteAsync);
+        gateway = HttpHost.Build(config.App.Gateway.Port, maxBody, config.Secret("api_key"), new GatewayEndpoints(config, engine, Records, Usage, TimeSpan.FromSeconds(config.App.Gateway.KeepAliveSeconds)).RouteAsync);
         admin = HttpHost.Build(config.App.Admin.Port, maxBody, config.Secret("admin_token"), new AdminEndpoints(this, shutdown).RouteAsync);
     }
 
@@ -48,6 +49,7 @@ public sealed class HomeLlmService : IAsyncDisposable
     public TunnelHost Tunnel { get; }
     public TailscaleHost Tailscale { get; }
     public RecordStore Records { get; }
+    public UsageStore Usage { get; }
     public int GatewayPort { get; private set; }
     public int AdminPort { get; private set; }
     public CancellationToken ShutdownRequested => shutdown.Token;
@@ -117,6 +119,7 @@ public sealed class HomeLlmService : IAsyncDisposable
         }
         Engine.Dispose();
         Tunnel.Dispose();
+        Usage.Dispose();
         await Records.DisposeAsync();
     }
 }

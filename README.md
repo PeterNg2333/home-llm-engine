@@ -80,12 +80,16 @@ The gateway listens on `http://127.0.0.1:8089`. Every request needs
 
 | Endpoint | Use |
 |---|---|
-| `POST /v1/chat/completions` | Agents. OpenAI format, including `tools` and `stream`. |
+| `POST /v1/chat/completions` | Agents. OpenAI format, including `tools` and `stream`. Non-streaming `usage` includes `prompt_tokens_details.cached_tokens`, `cost`, and `cost_details`. |
 | `POST /v1/call` | One-shot: `{"prompt": "...", "system": "...", "thinking": "off", "max_tokens": 1024, "images": ["data:image/png;base64,..."]}` |
-| `GET /v1/models`, `GET /health` | Discovery and readiness. |
+| `GET /v1/models`, `GET /v1/models/{id}` | Supported models and profiles in OpenAI + OpenRouter format (`context_length`, `architecture`, cloud `pricing`, `supported_parameters`, plus local `loaded`/`downloaded` status). Supports `?loaded=`, `?downloaded=`, `?output_modalities=`. |
+| `GET /v1/usage` | Token and relative cloud cost usage summary (`prompt_tokens`, `prompt_tokens_details.cached_tokens`, `completion_tokens`, `total_tokens`, `cost`, `cost_details`, `usage_daily`/`usage_weekly`/`usage_monthly`, `limit: null`, per-model breakdown in `data`). Supports `?model=`, `?start_time=`, `?end_time=`. |
+| `GET /v1/key` | OpenRouter-compatible key usage summary (`limit: null`, `limit_remaining: null`, `usage`, `usage_daily`, `usage_weekly`, `usage_monthly`). |
+| `GET /health` | Engine readiness and active profile. |
 
 For an OpenAI-compatible agent, set the base URL to `http://127.0.0.1:8089/v1` and the API key to
-the gateway key.
+the gateway key. Usage counters are always persisted in `data/usage.db` (independent of `records.enabled`),
+and cloud reference prices per million tokens are configured under `pricing` in each `config/models/<model>.json`.
 
 ## Disk KV cache
 

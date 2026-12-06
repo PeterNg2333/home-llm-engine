@@ -25,7 +25,7 @@ public sealed class BusyException(string message) : Exception(message);
 
 public sealed class NotReadyException(string message) : Exception(message);
 
-public sealed record SlotContext(LlamaClient Client, string? Cache, TimeSpan Waited, CancellationToken Token);
+public sealed record SlotContext(LlamaClient Client, string? Profile, string? Cache, TimeSpan Waited, CancellationToken Token);
 
 public sealed record EngineStatus(
     EngineState State,
@@ -158,7 +158,7 @@ public sealed class EngineHost : IDisposable
                 }
                 var cache = sessions is null ? null : await sessions.RestoreAsync(client, session, ct);
                 LastCache = cache ?? LastCache;
-                var result = await work(new SlotContext(client, cache, waited, ct));
+                var result = await work(new SlotContext(client, Profile, cache, waited, ct));
                 if (sessions is not null && await sessions.SaveAsync(client, session) is { } failure)
                 {
                     LastCache = failure;
@@ -250,13 +250,13 @@ public sealed class EngineHost : IDisposable
         return (config.ServerPath, args);
     }
 
-    internal void Attach(LlamaClient fake, KvStore? store)
+    internal void Attach(LlamaClient fake, KvStore? store, string profile = "test/fake")
     {
         lock (gate)
         {
             client = fake;
             sessions = store is null ? null : new SessionCache(store, Record);
-            Profile = "test/fake";
+            Profile = profile;
             State = EngineState.Ready;
         }
     }
