@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Http.Features;
 
 namespace HomeLlm.Core.Gateway;
 
-sealed class GatewayEndpoints(EngineHost engine, RecordStore records)
+sealed class GatewayEndpoints(EngineHost engine, RecordStore records, TimeSpan keepAlive)
 {
     public async Task RouteAsync(HttpContext context)
     {
@@ -89,20 +89,25 @@ sealed class GatewayEndpoints(EngineHost engine, RecordStore records)
         var stream = body["stream"]?.GetValueKind() == JsonValueKind.True;
         record.Stream = stream;
         record.Tools = body["tools"] is JsonArray { Count: > 0 };
+        if (!stream)
+        {
+            await RespondJsonAsync(context, record, engine.UseSlotAsync(session, async slot =>
+            {
+                record.WaitMs = Math.Round(slot.Waited.TotalMilliseconds);
+                record.Cache = slot.Cache;
+                using var upstream = await slot.Client.SendAsync(HttpMethod.Post, "/v1/chat/completions", body, slot.Token);
+                var text = await upstream.Content.ReadAsStringAsync(slot.Token);
+                RecordResult(record, Parse(text));
+                return text;
+            }, context.RequestAborted));
+            return;
+        }
         await engine.UseSlotAsync(session, async slot =>
         {
             record.WaitMs = Math.Round(slot.Waited.TotalMilliseconds);
             record.Cache = slot.Cache;
-            using var upstream = await slot.Client.SendAsync(HttpMethod.Post, "/v1/chat/completions", body, slot.Token, stream);
+            using var upstream = await slot.Client.SendAsync(HttpMethod.Post, "/v1/chat/completions", body, slot.Token, stream: true);
             context.Response.StatusCode = 200;
-            if (!stream)
-            {
-                var text = await upstream.Content.ReadAsStringAsync(slot.Token);
-                context.Response.ContentType = "application/json";
-                await context.Response.WriteAsync(text, slot.Token);
-                RecordResult(record, Parse(text));
-                return true;
-            }
             context.Response.ContentType = "text/event-stream";
             context.Response.Headers.CacheControl = "no-cache";
             context.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
@@ -139,24 +144,57 @@ sealed class GatewayEndpoints(EngineHost engine, RecordStore records)
         var payload = SingleCall(request);
         Prepare(payload);
         record.Images = request["images"] is JsonArray images ? images.Count : 0;
-        var result = await engine.UseSlotAsync(session, async slot =>
+        await RespondJsonAsync(context, record, engine.UseSlotAsync(session, async slot =>
         {
             record.WaitMs = Math.Round(slot.Waited.TotalMilliseconds);
             record.Cache = slot.Cache;
-            return await slot.Client.JsonAsync(HttpMethod.Post, "/v1/chat/completions", payload, slot.Token);
-        }, context.RequestAborted);
-        RecordResult(record, result);
-        var choice = result?["choices"]?[0];
-        var message = choice?["message"];
-        await HttpHost.WriteJson(context, 200, new JsonObject
+            var result = await slot.Client.JsonAsync(HttpMethod.Post, "/v1/chat/completions", payload, slot.Token);
+            RecordResult(record, result);
+            var choice = result?["choices"]?[0];
+            var message = choice?["message"];
+            return new JsonObject
+            {
+                ["text"] = message?["content"]?.GetValue<string>() ?? "",
+                ["reasoning"] = message?["reasoning_content"]?.GetValue<string>() ?? "",
+                ["finish_reason"] = choice?["finish_reason"]?.DeepClone(),
+                ["usage"] = result?["usage"]?.DeepClone(),
+                ["timings"] = result?["timings"]?.DeepClone(),
+                ["cache"] = record.Cache,
+            }.ToJsonString();
+        }, context.RequestAborted));
+    }
+
+    async Task RespondJsonAsync(HttpContext context, RequestRecord record, Task<string> body)
+    {
+        var response = context.Response;
+        while (await Task.WhenAny(body, Task.Delay(keepAlive, context.RequestAborted)) != body)
         {
-            ["text"] = message?["content"]?.GetValue<string>() ?? "",
-            ["reasoning"] = message?["reasoning_content"]?.GetValue<string>() ?? "",
-            ["finish_reason"] = choice?["finish_reason"]?.DeepClone(),
-            ["usage"] = result?["usage"]?.DeepClone(),
-            ["timings"] = result?["timings"]?.DeepClone(),
-            ["cache"] = record.Cache,
-        });
+            context.RequestAborted.ThrowIfCancellationRequested();
+            StartJson(response);
+            await response.WriteAsync(" ", context.RequestAborted);
+            await response.Body.FlushAsync(context.RequestAborted);
+        }
+        string text;
+        try
+        {
+            text = await body;
+        }
+        catch (Exception error) when (response.HasStarted && HttpHost.Problem(error) is { } problem)
+        {
+            record.Status = problem.Status;
+            record.Error = Truncate(error.Message);
+            text = HttpHost.ErrorJson(problem);
+        }
+        StartJson(response);
+        await response.WriteAsync(text, context.RequestAborted);
+    }
+
+    static void StartJson(HttpResponse response)
+    {
+        if (!response.HasStarted)
+        {
+            response.ContentType = "application/json";
+        }
     }
 
     async Task RecordAsync(HttpContext context, string endpoint, Func<HttpContext, RequestRecord, Task> handler)
@@ -166,12 +204,15 @@ sealed class GatewayEndpoints(EngineHost engine, RecordStore records)
         try
         {
             await handler(context, record);
-            record.Status = 200;
+            if (record.Status == 0)
+            {
+                record.Status = 200;
+            }
         }
         catch (Exception error)
         {
             record.Status = context.RequestAborted.IsCancellationRequested ? 499 : HttpHost.Problem(error)?.Status ?? 500;
-            record.Error = error.Message.Length > 300 ? error.Message[..300] : error.Message;
+            record.Error = Truncate(error.Message);
             throw;
         }
         finally
@@ -180,6 +221,8 @@ sealed class GatewayEndpoints(EngineHost engine, RecordStore records)
             records.Request(record);
         }
     }
+
+    static string Truncate(string message) => message.Length > 300 ? message[..300] : message;
 
     static void RecordResult(RequestRecord record, JsonNode? result)
     {

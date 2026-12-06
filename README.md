@@ -168,6 +168,30 @@ The soak sends a mix of one-shot calls, one-shot calls on three sessions with a 
 system prompt (exercises KV save and restore), and two-turn streaming agent requests with a tool
 call. It backs off on 503 or 429 and keeps going through engine restarts.
 
+## Tailscale (private access, no domain)
+
+For your own devices, Tailscale is simpler than a tunnel: free, no domain, nothing public, and no
+125-second limit. Install Tailscale on this PC and each client, sign in with the same account,
+then forward the gateway into the tailnet:
+
+```powershell
+tailscale serve --bg --tcp=8089 tcp://127.0.0.1:8089
+```
+
+Clients use `http://<pc tailnet IP or name>:8089/v1` with the gateway key. The gateway still binds
+only to `127.0.0.1`; `tailscale serve` forwards to it, and the setting survives reboots. Use
+`--tcp`, not `--http`: HTTP mode routes by host name, so requests to the `100.x` address get 404.
+Turn it off with `tailscale serve --tcp=8089 off`.
+
+Only tailnet addresses (`100.64.0.0/10`) go through Tailscale; other traffic keeps its normal
+route, including another VPN.
+
+**With Surfshark on the same PC:** add `C:\Program Files\Tailscale\tailscaled.exe` to Surfshark's
+Bypasser, then restart the service as administrator (`Restart-Service Tailscale`). Bypass rules
+apply only to processes started afterwards. Without this, Tailscale shows the PC as offline and
+`tailscale netcheck` reports no UDP and no DERP. Other programs on that PC still cannot reach
+its own `100.x` address over IPv4 while Surfshark runs; remote clients are unaffected.
+
 ## Cloudflare Tunnel
 
 ```powershell
@@ -176,17 +200,33 @@ homellm download --cloudflared
 
 **Named tunnel** (your own domain, recommended):
 
-1. Create a tunnel in the Cloudflare dashboard and add a public hostname with service
-   `http://127.0.0.1:8089`.
+1. In Cloudflare Zero Trust, create a tunnel (Networks > Tunnels) and add a public hostname,
+   for example `llm.example.com`, with service `http://127.0.0.1:8089`.
 2. Save the tunnel token to `data/state/tunnel_token`, or set `HOMELLM_TUNNEL_TOKEN`.
-3. Protect the hostname with a Cloudflare Access service token.
+3. Create a service token (Access > Service credentials), then a self-hosted Access application
+   for the hostname with one policy: action **Service Auth**, include that service token.
 4. Set `tunnel.hostname` in `config/local.json` so the panel shows it, then **Start tunnel**.
 
-**Quick tunnel** (testing only): set `tunnel.mode` to `"quick"`. The URL changes on every start
-and streaming responses are not supported.
+Clients then send three headers:
 
-Cloudflare returns error 524 if no response starts within about 125 seconds, so use
-`stream: true` for long requests through a tunnel.
+```
+Authorization: Bearer <gateway key>
+CF-Access-Client-Id: <service token id>
+CF-Access-Client-Secret: <service token secret>
+```
+
+Cloudflare rejects requests without the Access headers before they reach this PC; the gateway
+still checks the bearer key. The Zero Trust free plan covers this; only the domain costs money.
+
+**Quick tunnel** (testing only): set `tunnel.mode` to `"quick"`. The URL changes on every start
+and there is no Access protection, only the gateway key.
+
+Cloudflare returns error 524 if no byte of a response arrives within about 125 seconds.
+Streaming responses send their first chunk as soon as generation starts. For `/v1/call` and
+non-streaming chat, the gateway sends a space every `gateway.keepAliveSeconds` (default 20)
+until the result is ready; leading whitespace is valid JSON, so clients parse it unchanged. If
+the request fails after a space was sent, the status stays 200 and the body is the usual
+`{"error": {...}}` object.
 
 ## Configuration
 

@@ -37,7 +37,7 @@ public sealed class HomeLlmService : IAsyncDisposable
         engine.Recorded += Records.Event;
         sampler = new Sampler(engine, tunnel, Records);
         var maxBody = config.App.Gateway.MaxBodyMib * (1L << 20);
-        gateway = HttpHost.Build(config.App.Gateway.Port, maxBody, config.Secret("api_key"), new GatewayEndpoints(engine, Records).RouteAsync);
+        gateway = HttpHost.Build(config.App.Gateway.Port, maxBody, config.Secret("api_key"), new GatewayEndpoints(engine, Records, TimeSpan.FromSeconds(config.App.Gateway.KeepAliveSeconds)).RouteAsync);
         admin = HttpHost.Build(config.App.Admin.Port, maxBody, config.Secret("admin_token"), new AdminEndpoints(this, shutdown).RouteAsync);
     }
 

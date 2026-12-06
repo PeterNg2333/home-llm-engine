@@ -22,7 +22,7 @@ public sealed class GatewayTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        config = TestConfig.Create(temp.Path);
+        config = TestConfig.Create(temp.Path, app => app["gateway"]!["keepAliveSeconds"] = 0.1);
         llama = await FakeLlama.StartAsync();
         engine = new EngineHost(config);
         var store = new KvStore(config.KvCacheDir, 1, "test");
@@ -146,6 +146,39 @@ public sealed class GatewayTests : IAsyncLifetime
         Assert.Contains("prompt", records.Requests[1].Error);
         var raw = File.ReadAllBytes(config.DatabasePath);
         Assert.Equal(-1, raw.AsSpan().IndexOf("secret-session"u8));
+    }
+
+    [Fact]
+    public async Task SlowCallSendsKeepAliveSpacesThenValidJson()
+    {
+        llama.ChatDelay = TimeSpan.FromMilliseconds(600);
+        using var response = await PostAsync("/v1/call", new JsonObject { ["prompt"] = "x" });
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.StartsWith("  ", text);
+        Assert.Equal("hi", JsonNode.Parse(text)!["text"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task ErrorAfterKeepAliveIsSentAsJsonAndRecorded()
+    {
+        llama.ChatDelay = TimeSpan.FromMilliseconds(600);
+        llama.ChatStatus = 500;
+        using var response = await PostAsync("/v1/chat/completions", new JsonObject { ["messages"] = new JsonArray() });
+        var error = JsonNode.Parse(await response.Content.ReadAsStringAsync())!["error"]!;
+        Assert.Equal(500, error["code"]!.GetValue<int>());
+        Assert.Equal("model exploded", error["message"]!.GetValue<string>());
+        await service.Records.DisposeAsync();
+        var request = RecordStore.Read(config.DatabasePath, DateTimeOffset.MinValue).Requests.Single();
+        Assert.Equal(500, request.Status);
+    }
+
+    [Fact]
+    public async Task FastErrorKeepsItsStatusCode()
+    {
+        llama.ChatStatus = 500;
+        using var response = await PostAsync("/v1/call", new JsonObject { ["prompt"] = "x" });
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
     }
 
     [Fact]

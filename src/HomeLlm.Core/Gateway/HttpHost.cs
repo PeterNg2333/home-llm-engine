@@ -69,6 +69,9 @@ static class HttpHost
         return node as JsonObject ?? throw new HttpProblem(400, "Body must be a JSON object");
     }
 
+    public static string ErrorJson((int Status, string Message) problem) =>
+        new JsonObject { ["error"] = new JsonObject { ["message"] = problem.Message, ["code"] = problem.Status } }.ToJsonString();
+
     public static Task WriteJson(HttpContext context, int status, object value)
     {
         context.Response.StatusCode = status;
@@ -89,10 +92,9 @@ static class HttpHost
         }
         catch (Exception error) when (!context.Response.HasStarted && Problem(error) is { } problem)
         {
-            await WriteJson(context, problem.Status, new JsonObject
-            {
-                ["error"] = new JsonObject { ["message"] = problem.Message, ["code"] = problem.Status },
-            });
+            context.Response.StatusCode = problem.Status;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync(ErrorJson(problem));
         }
         catch (Exception) when (context.Response.HasStarted || context.RequestAborted.IsCancellationRequested)
         {

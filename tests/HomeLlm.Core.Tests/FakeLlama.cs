@@ -20,6 +20,8 @@ sealed class FakeLlama : IAsyncDisposable
 
     public ConcurrentQueue<(string Path, JsonObject? Body)> Calls { get; } = new();
     public string? SaveDirectory { get; set; }
+    public TimeSpan ChatDelay { get; set; }
+    public int ChatStatus { get; set; } = 200;
     public Uri Url { get; private set; } = new("http://127.0.0.1");
 
     public static async Task<FakeLlama> StartAsync()
@@ -51,6 +53,12 @@ sealed class FakeLlama : IAsyncDisposable
         {
             await context.Response.WriteAsync("{}");
         }
+        else if (ChatStatus != 200)
+        {
+            await Task.Delay(ChatDelay);
+            context.Response.StatusCode = ChatStatus;
+            await context.Response.WriteAsync("model exploded");
+        }
         else if (body?["stream"]?.GetValue<bool>() == true)
         {
             context.Response.ContentType = "text/event-stream";
@@ -58,6 +66,7 @@ sealed class FakeLlama : IAsyncDisposable
         }
         else
         {
+            await Task.Delay(ChatDelay);
             context.Response.ContentType = "application/json";
             await context.Response.WriteAsync("{\"choices\":[{\"message\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}],\"usage\":{}}");
         }

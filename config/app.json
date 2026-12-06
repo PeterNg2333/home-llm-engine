@@ -32,7 +32,8 @@
     "port": 8089,
     "maxQueue": 8,
     "queueTimeoutSeconds": 600,
-    "maxBodyMib": 20
+    "maxBodyMib": 20,
+    "keepAliveSeconds": 20
   },
   "admin": {
     "port": 8090

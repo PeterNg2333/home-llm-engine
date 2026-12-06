@@ -53,6 +53,7 @@ public sealed record GatewaySettings
     public int MaxQueue { get; init; } = 8;
     public int QueueTimeoutSeconds { get; init; } = 600;
     public int MaxBodyMib { get; init; } = 20;
+    public double KeepAliveSeconds { get; init; } = 20;
 }
 
 public sealed record AdminSettings
