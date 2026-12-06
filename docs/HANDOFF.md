@@ -6,7 +6,7 @@ Updated 2026-12-06.
 
 - .NET 10 solution `HomeLlm.slnx`: `HomeLlm.Core`, `HomeLlm.App` (WinForms tray app, published as one file `dist/HomeLlm.exe`), tests and a fake `llama-server`.
 - The engine is llama.cpp `llama-server` (C++/CUDA) run as a child process; there is no Python.
-- Records (requests, samples, engine events) go to SQLite at `data/homellm.db`; open it with any SQLite tool.
+- Records (requests, samples, engine events) go to SQLite at `data/homellm.db` when `records.enabled` is `true` (off by default in `config/app.json`); open it with any SQLite tool.
 - The Python prototype was replaced; no Python is needed.
 - No LICENSE, on purpose: contributions are not accepted.
 - The command line (`homellm.exe`, with `report` and `soak`) was removed on 2026-12-06; the owner only wants the app.
@@ -29,12 +29,12 @@ Updated 2026-12-06.
     "Unable to connect" (ping status 11050).
 - While Surfshark runs, programs on the model PC cannot reach its own `100.x` IPv4 address. Test
   locally over the tailnet IPv6 address or `127.0.0.1` instead.
-- The Cloudflare tunnel code is kept but unused. Cloudflare Access needs a paid domain, and quick
-  tunnels do not support SSE.
+- The panel and tray menu now show and toggle `tailscale serve` directly (with a Copy URL button and `/admin/tailscale/start`, `/admin/tailscale/stop`). The Cloudflare tunnel code and `/admin/tunnel/*` remain in core, unused. Cloudflare Access needs a paid domain, and quick tunnels do not support SSE.
 
 ## Verified on an RTX 5070 Ti 16 GB, 32 GiB RAM
 
-- 30 tests pass, including lifecycle tests that crash a fake `llama-server` process and keep-alive tests.
+- 32 tests pass, including lifecycle tests that crash a fake `llama-server` process, keep-alive tests, and Tailscale status parsing tests.
+- `qwen4-35b-a3b/vision-28k` (replaces `vision-8k`, `q4_0` KV, `--n-cpu-moe 12`, CPU image encoder): verified end to end through the gateway with 18.8K prompt tokens + PNG image (~2,118 t/s prompt, ~63.5 t/s gen, 15.2 / 15.9 GiB VRAM, 15.8 GiB model RAM).
 - Tailscale with Surfshark connected on both PCs: a second Windows PC got `/health` and a `/v1/call` answer through the tailnet.
 - Keep-alive: a 2,000-token `/v1/call` sent its first byte (a space) at 20 s and finished at 24.7 s with valid JSON, locally and through `tailscale serve`.
 - A 9-minute soak with two workers (with the removed CLI): 164 requests, all 200, no memory growth; KV restore 1.9 s to 0.18 s for the shared-notes sessions.
@@ -53,7 +53,7 @@ Updated 2026-12-06.
 - Tailscale from a phone.
 - KV restore for sessions that contain images.
 - A full model download from Hugging Face.
-- In the .NET version only `qwen4-35b-a3b/28k` and `gemma4-26b-a4b/vision-8k` were loaded; the other profiles were measured with the earlier prototype.
+- In the .NET version only `qwen4-35b-a3b/28k`, `qwen4-35b-a3b/vision-28k`, and `gemma4-26b-a4b/vision-8k` were loaded; the other profiles were measured with the earlier prototype.
 - Runs longer than 10 minutes. With the CLI gone, a long run means leaving the app loaded and reading `data/homellm.db` afterwards.
 
 ## Known issues
