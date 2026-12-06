@@ -79,6 +79,26 @@ public sealed class ConfigTests
         Assert.True(payload["chat_template_kwargs"]!["enable_thinking"]!.GetValue<bool>());
         Assert.Equal(2, payload["messages"]![0]!["content"]!.AsArray().Count);
     }
+
+    [Theory]
+    [InlineData("high", true, "xhigh")]
+    [InlineData("medium", true, null)]
+    [InlineData("none", false, null)]
+    public void ReasoningEffortTurnsThinkingOnAndMapsToTemplateLevels(string effort, bool thinking, string? sent)
+    {
+        var body = new System.Text.Json.Nodes.JsonObject { ["reasoning_effort"] = effort };
+        GatewayEndpoints.ApplyReasoning(body, new Dictionary<string, string> { ["low"] = "low", ["high"] = "xhigh" });
+        Assert.Equal(thinking, body["chat_template_kwargs"]!["enable_thinking"]!.GetValue<bool>());
+        Assert.Equal(sent, body["reasoning_effort"]?.GetValue<string>());
+    }
+
+    [Fact]
+    public void RequestWithoutReasoningEffortIsLeftAlone()
+    {
+        var body = new System.Text.Json.Nodes.JsonObject { ["messages"] = new System.Text.Json.Nodes.JsonArray() };
+        GatewayEndpoints.ApplyReasoning(body, new Dictionary<string, string> { ["low"] = "low" });
+        Assert.False(body.ContainsKey("chat_template_kwargs"));
+    }
 }
 
 public sealed class KvStoreTests

@@ -4,6 +4,14 @@
   "canonicalSlug": "qwen/qwen4-35b-a3b",
   "tokenizer": "Qwen",
   "created": 1775088000,
+  "reasoningEfforts": {
+    "minimal": "low",
+    "low": "low",
+    "medium": "high",
+    "high": "xhigh",
+    "xhigh": "xhigh",
+    "max": "xhigh"
+  },
   "pricing": {
     "promptUsdPerMillion": 0.05,
     "completionUsdPerMillion": 0.30,

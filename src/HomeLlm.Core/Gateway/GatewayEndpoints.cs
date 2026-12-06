@@ -345,6 +345,7 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
             {
                 record.WaitMs = Math.Round(slot.Waited.TotalMilliseconds);
                 record.Cache = slot.Cache;
+                ApplyReasoning(body, Efforts(slot.Profile));
                 using var upstream = await slot.Client.SendAsync(HttpMethod.Post, "/v1/chat/completions", body, slot.Token);
                 var text = await upstream.Content.ReadAsStringAsync(slot.Token);
                 var parsed = Parse(text);
@@ -362,6 +363,7 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
         {
             record.WaitMs = Math.Round(slot.Waited.TotalMilliseconds);
             record.Cache = slot.Cache;
+            ApplyReasoning(body, Efforts(slot.Profile));
             using var upstream = await slot.Client.SendAsync(HttpMethod.Post, "/v1/chat/completions", body, slot.Token, stream: true);
             context.Response.StatusCode = 200;
             context.Response.ContentType = "text/event-stream";
@@ -423,6 +425,7 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
         {
             record.WaitMs = Math.Round(slot.Waited.TotalMilliseconds);
             record.Cache = slot.Cache;
+            ApplyReasoning(payload, Efforts(slot.Profile));
             var result = await slot.Client.JsonAsync(HttpMethod.Post, "/v1/chat/completions", payload, slot.Token);
             var cost = RecordUsage(record, slot.Profile, "call", result?["usage"], result?["timings"], result);
             var choice = result?["choices"]?[0];
@@ -669,6 +672,35 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
         body[key] is { } node && node.GetValueKind() == JsonValueKind.String && node.GetValue<string>() is { Length: > 0 } value
             ? value
             : null;
+
+    IReadOnlyDictionary<string, string> Efforts(string? profile) =>
+        profile?.Split('/')[0] is { } id && config.Models.TryGetValue(id, out var model) ? model.ReasoningEfforts : [];
+
+    internal static void ApplyReasoning(JsonObject body, IReadOnlyDictionary<string, string> efforts)
+    {
+        if (Text(body, "reasoning_effort") is not { } effort)
+        {
+            return;
+        }
+        var thinking = effort is not ("none" or "off");
+        if (body["chat_template_kwargs"] is not JsonObject kwargs)
+        {
+            kwargs = [];
+            body["chat_template_kwargs"] = kwargs;
+        }
+        if (!kwargs.ContainsKey("enable_thinking"))
+        {
+            kwargs["enable_thinking"] = thinking;
+        }
+        if (thinking && efforts.TryGetValue(effort, out var level))
+        {
+            body["reasoning_effort"] = level;
+        }
+        else
+        {
+            body.Remove("reasoning_effort");
+        }
+    }
 
     static void Prepare(JsonObject body)
     {

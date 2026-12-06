@@ -10,6 +10,7 @@ public sealed record ModelSpec
     public string? CanonicalSlug { get; init; }
     public string? Tokenizer { get; init; }
     public long Created { get; init; }
+    public Dictionary<string, string> ReasoningEfforts { get; init; } = [];
     public ModelPricing Pricing { get; init; } = new();
     public FileSet Weights { get; init; } = new();
     public FileSet? Mmproj { get; init; }
