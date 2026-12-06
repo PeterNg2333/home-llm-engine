@@ -39,12 +39,21 @@ public sealed record EngineSettings
 {
     public string DefaultProfile { get; init; } = "";
     public bool AutoStart { get; init; }
+    public bool AutoLoad { get; init; }
+    public SchedulingSettings Scheduling { get; init; } = new();
     public int Port { get; init; } = 8088;
     public int Threads { get; init; } = 8;
     public int LoadTimeoutSeconds { get; init; } = 240;
     public int LoadRetries { get; init; } = 2;
     public int MaxRestarts { get; init; } = 3;
     public int StopGraceSeconds { get; init; } = 60;
+}
+
+public sealed record SchedulingSettings
+{
+    public double BatchSeconds { get; init; } = 120;
+    public double FairnessSeconds { get; init; } = 180;
+    public double SwitchIdleSeconds { get; init; } = 5;
 }
 
 public sealed record GatewaySettings

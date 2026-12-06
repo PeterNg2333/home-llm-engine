@@ -83,6 +83,94 @@ public sealed class GatewayTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SchedulerRejectsUnknownModelsAndManualModelMismatch()
+    {
+        engine.Attach(new LlamaClient(new HttpClient(), llama.Url, "key"), engine.Store, "qwen4-35b-a3b/vision-28k");
+        using var unknown = await PostAsync("/v1/chat/completions", new JsonObject { ["model"] = "auto", ["messages"] = new JsonArray() });
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        using var mismatch = await PostAsync("/v1/call", new JsonObject { ["model"] = "gemma4-12b/vision-16k", ["prompt"] = "test" });
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, mismatch.StatusCode);
+        Assert.Empty(llama.Calls);
+    }
+
+    [Fact]
+    public async Task SchedulerUsesAgentModelNamesForChatAndCallAndReportsMode()
+    {
+        const string profile = "qwen4-35b-a3b/vision-28k";
+        engine.Attach(new LlamaClient(new HttpClient(), llama.Url, "key"), engine.Store, profile);
+        using var mode = await PostAsync("/admin/engine/auto", new JsonObject { ["enabled"] = true }, "admin_token", true);
+        mode.EnsureSuccessStatusCode();
+        Assert.True(JsonNode.Parse(await mode.Content.ReadAsStringAsync())!["scheduler"]!["autoLoad"]!.GetValue<bool>());
+        using var chat = await PostAsync("/v1/chat/completions", new JsonObject { ["model"] = "qwen/qwen4-35b-a3b", ["messages"] = new JsonArray() });
+        chat.EnsureSuccessStatusCode();
+        Assert.Equal(profile, JsonNode.Parse(await chat.Content.ReadAsStringAsync())!["model"]!.GetValue<string>());
+        using var call = await PostAsync("/v1/call", new JsonObject { ["model"] = "qwen4-35b-a3b", ["prompt"] = "test" });
+        call.EnsureSuccessStatusCode();
+        Assert.Equal(profile, JsonNode.Parse(await call.Content.ReadAsStringAsync())!["model"]!.GetValue<string>());
+        Assert.All(llama.Calls.Where(c => c.Path == "/v1/chat/completions"), c => Assert.Equal(profile, c.Body!["model"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task SchedulerKeepsQueuedStreamsAliveWithoutStartingInferenceEarly()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        llama.ChatGate = release.Task;
+        var first = PostAsync("/v1/call", new JsonObject { ["prompt"] = "first" });
+        await llama.ChatStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{service.GatewayPort}/v1/chat/completions")
+        {
+            Content = new StringContent("{\"stream\":true,\"messages\":[]}", Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.Secret("api_key"));
+        try
+        {
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
+            using var reader = new StreamReader(await response.Content.ReadAsStreamAsync());
+            Assert.StartsWith(": waiting", await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(2)));
+            Assert.Single(llama.Calls, c => c.Path == "/v1/chat/completions");
+            release.SetResult();
+            var stream = await reader.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Contains("{\"a\":1}", stream);
+            Assert.DoesNotContain("\"error\"", stream);
+            Assert.Contains("[DONE]", stream);
+            using var completed = await first;
+            completed.EnsureSuccessStatusCode();
+        }
+        finally { release.TrySetResult(); }
+    }
+
+    [Fact]
+    public async Task SchedulerSendsAnErrorEventWhenAQueuedStreamIsRejectedAfterKeepalive()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        llama.ChatGate = release.Task;
+        var first = PostAsync("/v1/call", new JsonObject { ["prompt"] = "first" });
+        await llama.ChatStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{service.GatewayPort}/v1/chat/completions")
+        {
+            Content = new StringContent("{\"stream\":true,\"messages\":[]}", Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.Secret("api_key"));
+        try
+        {
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).WaitAsync(TimeSpan.FromSeconds(2));
+            using var reader = new StreamReader(await response.Content.ReadAsStreamAsync());
+            Assert.StartsWith(": waiting", await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(2)));
+            var change = service.Scheduler.SetAutoAsync(true);
+            var stream = await reader.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Contains("\"error\"", stream);
+            Assert.Contains("Model mode changed", stream);
+            Assert.Contains("[DONE]", stream);
+            release.SetResult();
+            await change;
+            using var completed = await first;
+            Assert.Single(llama.Calls, c => c.Path == "/v1/chat/completions");
+        }
+        finally { release.TrySetResult(); }
+    }
+
+    [Fact]
     public async Task WrongKeyIsRejected()
     {
         using var response = await PostAsync("/v1/call", new JsonObject { ["prompt"] = "x" }, secret: "admin_token");
@@ -394,12 +482,13 @@ public sealed class GatewayTests : IAsyncLifetime
         var data = body["data"]!.AsArray();
         Assert.Equal(config.Profiles.Count(), data.Count);
 
-        var qwen = data.Single(m => m!["id"]!.GetValue<string>() == "qwen4-35b-a3b/28k")!.AsObject();
+        var qwen = data.Single(m => m!["id"]!.GetValue<string>() == "qwen4-35b-a3b/vision-28k")!.AsObject();
         Assert.Equal("model", qwen["object"]!.GetValue<string>());
         Assert.Equal("qwen", qwen["owned_by"]!.GetValue<string>());
         Assert.Equal("qwen/qwen4-35b-a3b", qwen["canonical_slug"]!.GetValue<string>());
         Assert.Equal(28672, qwen["context_length"]!.GetValue<int>());
-        Assert.Equal("text->text", qwen["architecture"]!["modality"]!.GetValue<string>());
+        Assert.Equal("text+image->text", qwen["architecture"]!["modality"]!.GetValue<string>());
+        Assert.Equal(["text", "image"], qwen["architecture"]!["input_modalities"]!.AsArray().Select(n => n!.GetValue<string>()));
         Assert.Equal("0.00000005", qwen["pricing"]!["prompt"]!.GetValue<string>());
         Assert.Equal("0.0000003", qwen["pricing"]!["completion"]!.GetValue<string>());
         Assert.Equal("0.00000001", qwen["pricing"]!["input_cache_read"]!.GetValue<string>());
@@ -414,18 +503,21 @@ public sealed class GatewayTests : IAsyncLifetime
     [Fact]
     public async Task ModelsEndpointMarksLoadedProfileAndSupportsRetrievalAndFilters()
     {
-        engine.Attach(new LlamaClient(new HttpClient(), llama.Url, "key"), engine.Store, "qwen4-35b-a3b/28k");
+        engine.Attach(new LlamaClient(new HttpClient(), llama.Url, "key"), engine.Store, "qwen4-35b-a3b/vision-28k");
 
         using var loadedResponse = await GetAsync("/v1/models?loaded=true");
         loadedResponse.EnsureSuccessStatusCode();
         var loadedList = JsonNode.Parse(await loadedResponse.Content.ReadAsStringAsync())!["data"]!.AsArray();
         Assert.Single(loadedList);
-        Assert.Equal("qwen4-35b-a3b/28k", loadedList[0]!["id"]!.GetValue<string>());
+        Assert.Equal("qwen4-35b-a3b/vision-28k", loadedList[0]!["id"]!.GetValue<string>());
         Assert.True(loadedList[0]!["local"]!["loaded"]!.GetValue<bool>());
 
-        using var single = await GetAsync("/v1/models/qwen4-35b-a3b/28k");
+        using var single = await GetAsync("/v1/models/qwen4-35b-a3b/vision-28k");
         single.EnsureSuccessStatusCode();
-        Assert.Equal("qwen4-35b-a3b/28k", JsonNode.Parse(await single.Content.ReadAsStringAsync())!["id"]!.GetValue<string>());
+        Assert.Equal("qwen4-35b-a3b/vision-28k", JsonNode.Parse(await single.Content.ReadAsStringAsync())!["id"]!.GetValue<string>());
+
+        using var retired = await GetAsync("/v1/models/qwen4-35b-a3b/28k");
+        Assert.Equal(HttpStatusCode.NotFound, retired.StatusCode);
 
         using var encoded = await GetAsync("/v1/models/gemma4-26b-a4b%2Fvision-8k");
         encoded.EnsureSuccessStatusCode();
@@ -442,7 +534,7 @@ public sealed class GatewayTests : IAsyncLifetime
     [Fact]
     public async Task UsageAndKeyEndpointsCountTokensCachedAndRelativeCloudPricePerModel()
     {
-        engine.Attach(new LlamaClient(new HttpClient(), llama.Url, "key"), engine.Store, "qwen4-35b-a3b/28k");
+        engine.Attach(new LlamaClient(new HttpClient(), llama.Url, "key"), engine.Store, "qwen4-35b-a3b/vision-28k");
         llama.ChatResponse = """
             {
               "choices": [{"message": {"content": "hello"}, "finish_reason": "stop"}],
@@ -504,7 +596,7 @@ public sealed class GatewayTests : IAsyncLifetime
 
         var models = usageJson["data"]!.AsArray();
         Assert.Equal(2, models.Count);
-        var qwenUsage = models.Single(m => m!["model"]!.GetValue<string>() == "qwen4-35b-a3b/28k")!;
+        var qwenUsage = models.Single(m => m!["model"]!.GetValue<string>() == "qwen4-35b-a3b/vision-28k")!;
         Assert.Equal(2, qwenUsage["requests"]!.GetValue<long>());
         Assert.Equal(15000, qwenUsage["prompt_tokens"]!.GetValue<long>());
         Assert.Equal(12000, qwenUsage["cached_tokens"]!.GetValue<long>());
@@ -540,7 +632,7 @@ public sealed class GatewayTests : IAsyncLifetime
         using var localTemp = new TempDirectory();
         var cfg = TestConfig.Create(localTemp.Path, app => app["records"]!["enabled"] = false);
         using var localEngine = new EngineHost(cfg);
-        localEngine.Attach(new LlamaClient(new HttpClient(), llama.Url, "key"), null, "qwen4-35b-a3b/28k");
+        localEngine.Attach(new LlamaClient(new HttpClient(), llama.Url, "key"), null, "qwen4-35b-a3b/vision-28k");
         llama.ChatResponse = """
             {
               "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],

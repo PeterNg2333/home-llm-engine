@@ -12,7 +12,7 @@ using Microsoft.AspNetCore.Http.Features;
 
 namespace HomeLlm.Core.Gateway;
 
-sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore records, UsageStore usage, TrafficMeter traffic, TimeSpan keepAlive)
+sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, ModelScheduler scheduler, RecordStore records, UsageStore usage, TrafficMeter traffic, TimeSpan keepAlive)
 {
     static readonly string[] SupportedParameters =
     [
@@ -99,6 +99,7 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
         messages.Add(new JsonObject { ["role"] = "user", ["content"] = content });
         var payload = new JsonObject
         {
+            ["model"] = request["model"]?.DeepClone(),
             ["messages"] = messages,
             ["stream"] = false,
             ["max_tokens"] = request["max_tokens"]?.DeepClone() ?? JsonValue.Create(1024),
@@ -342,7 +343,7 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
         record.Tools = body["tools"] is JsonArray { Count: > 0 };
         if (!stream)
         {
-            await RespondJsonAsync(context, record, engine.UseSlotAsync(session, async slot =>
+            await RespondJsonAsync(context, record, ScheduledAsync(body, session, async slot =>
             {
                 record.WaitMs = Math.Round(slot.Waited.TotalMilliseconds);
                 record.Cache = slot.Cache;
@@ -351,9 +352,11 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
                 var text = await upstream.Content.ReadAsStringAsync(slot.Token);
                 var parsed = Parse(text);
                 var cost = RecordUsage(record, slot.Profile, "chat", parsed?["usage"], parsed?["timings"], parsed);
-                if (parsed is JsonObject root && cost is { } tokenCost && (record.PromptTokens is not null || record.CompletionTokens is not null))
+                if (parsed is JsonObject root)
                 {
-                    EnrichUsageObject(root, record, tokenCost);
+                    root["model"] = slot.Profile;
+                    if (cost is { } tokenCost && (record.PromptTokens is not null || record.CompletionTokens is not null))
+                        EnrichUsageObject(root, record, tokenCost);
                     return root.ToJsonString();
                 }
                 return text;
@@ -361,16 +364,19 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
             return;
         }
         body["timings_per_token"] = true;
-        await engine.UseSlotAsync(session, async slot =>
+        await ScheduledStreamAsync(context, record, body, session, async slot =>
         {
             record.WaitMs = Math.Round(slot.Waited.TotalMilliseconds);
             record.Cache = slot.Cache;
             ApplyReasoning(body, slot.Profile);
             using var upstream = await slot.Client.SendAsync(HttpMethod.Post, "/v1/chat/completions", body, slot.Token, stream: true);
-            context.Response.StatusCode = 200;
-            context.Response.ContentType = "text/event-stream";
-            context.Response.Headers.CacheControl = "no-cache";
-            context.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+            if (!context.Response.HasStarted)
+            {
+                context.Response.StatusCode = 200;
+                context.Response.ContentType = "text/event-stream";
+                context.Response.Headers.CacheControl = "no-cache";
+                context.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+            }
             await using var source = await upstream.Content.ReadAsStreamAsync(slot.Token);
             using var reader = new StreamReader(source, Encoding.UTF8);
             var began = Stopwatch.GetTimestamp();
@@ -427,7 +433,7 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
         var payload = SingleCall(request);
         Prepare(payload);
         record.Images = request["images"] is JsonArray images ? images.Count : 0;
-        await RespondJsonAsync(context, record, engine.UseSlotAsync(session, async slot =>
+        await RespondJsonAsync(context, record, ScheduledAsync(payload, session, async slot =>
         {
             record.WaitMs = Math.Round(slot.Waited.TotalMilliseconds);
             record.Cache = slot.Cache;
@@ -438,6 +444,7 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
             var message = choice?["message"];
             var response = new JsonObject
             {
+                ["model"] = slot.Profile,
                 ["text"] = message?["content"]?.GetValue<string>() ?? "",
                 ["reasoning"] = message?["reasoning_content"]?.GetValue<string>() ?? "",
                 ["finish_reason"] = choice?["finish_reason"]?.DeepClone(),
@@ -451,6 +458,60 @@ sealed class GatewayEndpoints(HomeConfig config, EngineHost engine, RecordStore 
             }
             return response.ToJsonString();
         }, context.RequestAborted));
+    }
+
+    Task<T> ScheduledAsync<T>(JsonObject body, string? session, Func<SlotContext, Task<T>> work, CancellationToken ct) =>
+        scheduler.RunAsync(body["model"]?.GetValue<string>(), (profile, waited, token) =>
+        {
+            body["model"] = profile;
+            return engine.UseSlotAsync(session, slot => work(slot with { Waited = waited + slot.Waited }), token);
+        }, ct);
+
+    async Task ScheduledStreamAsync(HttpContext context, RequestRecord record, JsonObject body, string? session, Func<SlotContext, Task<bool>> work, CancellationToken ct)
+    {
+        using var writing = new SemaphoreSlim(1, 1);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var operation = ScheduledAsync(body, session, async slot =>
+        {
+            await writing.WaitAsync(ct);
+            try { started.TrySetResult(); return await work(slot); }
+            finally { writing.Release(); }
+        }, ct);
+        try
+        {
+            while (!started.Task.IsCompleted && !operation.IsCompleted)
+            {
+                if (await Task.WhenAny(operation, started.Task, Task.Delay(keepAlive, ct)) != operation && !started.Task.IsCompleted)
+                {
+                    await writing.WaitAsync(ct);
+                    try
+                    {
+                        if (!started.Task.IsCompleted && !operation.IsCompleted)
+                        {
+                            context.Response.ContentType = "text/event-stream";
+                            context.Response.Headers.CacheControl = "no-cache";
+                            context.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+                            await context.Response.WriteAsync(": waiting for model\n\n", ct);
+                            await context.Response.Body.FlushAsync(ct);
+                        }
+                    }
+                    finally { writing.Release(); }
+                }
+            }
+            await operation;
+        }
+        catch (Exception error) when (context.Response.HasStarted && !ct.IsCancellationRequested && HttpHost.Problem(error) is { } problem)
+        {
+            record.Status = problem.Status;
+            record.Error = Truncate(error.Message);
+            await context.Response.WriteAsync("data: " + HttpHost.ErrorJson(problem) + "\n\ndata: [DONE]\n\n", ct);
+            await context.Response.Body.FlushAsync(ct);
+        }
+        finally
+        {
+            try { await operation; }
+            catch { }
+        }
     }
 
     TokenCost? RecordUsage(

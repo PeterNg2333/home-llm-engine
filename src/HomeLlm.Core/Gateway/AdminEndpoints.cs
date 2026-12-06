@@ -20,10 +20,13 @@ sealed class AdminEndpoints(HomeLlmService service, CancellationTokenSource shut
         switch (request.Path.Value)
         {
             case "/admin/engine/start":
-                service.Engine.Start(body["profile"]?.GetValue<string>() ?? service.Config.App.Engine.DefaultProfile);
+                await service.Scheduler.LoadAsync(body["profile"]?.GetValue<string>() ?? service.Config.App.Engine.DefaultProfile, context.RequestAborted);
+                break;
+            case "/admin/engine/auto":
+                await service.Scheduler.SetAutoAsync(body["enabled"]?.GetValue<bool>() ?? true, context.RequestAborted);
                 break;
             case "/admin/engine/stop":
-                await service.Engine.StopAsync();
+                await service.Scheduler.StopAsync(context.RequestAborted);
                 break;
             case "/admin/kv/clear":
                 await service.Engine.ClearKvCacheAsync(context.RequestAborted);

@@ -27,6 +27,7 @@ static class TestConfig
             app["paths"] = new JsonObject { ["data"] = data };
             app["gateway"]!["port"] = 0;
             app["admin"]!["port"] = 0;
+            app["engine"]!["autoLoad"] = false;
             patch?.Invoke(app);
         });
 }

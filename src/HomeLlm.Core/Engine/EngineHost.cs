@@ -38,7 +38,7 @@ public sealed record EngineStatus(
     KvSummary KvCache,
     string? Log);
 
-public sealed class EngineHost : IDisposable
+public sealed class EngineHost : IDisposable, IModelRuntime
 {
     static readonly TimeSpan CrashWindow = TimeSpan.FromMinutes(10);
     readonly HomeConfig config;
@@ -132,6 +132,31 @@ public sealed class EngineHost : IDisposable
             {
                 slot.Release();
             }
+        }
+    }
+
+    public async Task EnsureReadyAsync(string reference, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (Profile != reference || State is EngineState.Stopped or EngineState.Failed)
+        {
+            var profile = config.Profile(reference);
+            var missing = config.MissingFiles(profile).ToList();
+            if (missing.Count > 0) throw new NotReadyException($"Missing {string.Join(", ", missing)}; download {reference} first");
+            await StopAsync();
+            ct.ThrowIfCancellationRequested();
+            Start(reference);
+        }
+        try
+        {
+            while (Profile == reference && State is EngineState.Loading or EngineState.Restarting)
+                await Task.Delay(50, ct);
+            if (Profile != reference || State != EngineState.Ready) throw new NotReadyException(Error ?? "Model could not be loaded");
+        }
+        catch (OperationCanceledException)
+        {
+            await StopAsync();
+            throw;
         }
     }
 

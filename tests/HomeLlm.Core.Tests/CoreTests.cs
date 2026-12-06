@@ -12,6 +12,26 @@ namespace HomeLlm.Core.Tests;
 public sealed class ConfigTests
 {
     [Fact]
+    public void QwenUsesOneVisionProfileByDefault()
+    {
+        using var temp = new TempDirectory();
+        var config = TestConfig.Create(temp.Path);
+        var profile = Assert.Single(config.Models["qwen4-35b-a3b"].Profiles);
+        Assert.Equal("vision-28k", profile.Key);
+        Assert.True(profile.Value.Vision);
+        Assert.Equal("qwen4-35b-a3b/vision-28k", config.App.Engine.DefaultProfile);
+    }
+
+    [Fact]
+    public void LegacyTextOnlyDefaultSelectsVisionProfile()
+    {
+        using var temp = new TempDirectory();
+        var config = TestConfig.Create(temp.Path, app => app["engine"]!["defaultProfile"] = "qwen4-35b-a3b/28k");
+        Assert.Equal("qwen4-35b-a3b/vision-28k", config.App.Engine.DefaultProfile);
+        Assert.True(config.Profile(config.App.Engine.DefaultProfile).Spec.Vision);
+    }
+
+    [Fact]
     public void MissingGlobalTemplateFailsConfigurationLoad()
     {
         using var temp = new TempDirectory();
@@ -38,7 +58,7 @@ public sealed class ConfigTests
     {
         using var temp = new TempDirectory();
         var error = Assert.Throws<ArgumentException>(() => TestConfig.Create(temp.Path).Profile("nope/1k"));
-        Assert.Contains("qwen4-35b-a3b/28k", error.Message);
+        Assert.Contains("qwen4-35b-a3b/vision-28k", error.Message);
     }
 
     [Fact]
@@ -46,7 +66,7 @@ public sealed class ConfigTests
     {
         using var temp = new TempDirectory();
         var config = TestConfig.Create(temp.Path);
-        var profile = config.Profile("qwen4-35b-a3b/28k");
+        var profile = config.Profile("qwen4-35b-a3b/vision-28k");
         var smaller = profile with { Spec = profile.Spec with { Context = 8192 } };
         Assert.NotEqual(EngineHost.Scope(config, profile), EngineHost.Scope(config, smaller));
     }
@@ -56,8 +76,9 @@ public sealed class ConfigTests
     {
         using var temp = new TempDirectory();
         var config = TestConfig.Create(temp.Path);
-        var (_, text) = EngineHost.Command(config, config.Profile("qwen4-35b-a3b/28k"), null);
-        var (_, vision) = EngineHost.Command(config, config.Profile("qwen4-35b-a3b/vision-28k"), "kv");
+        var profile = config.Profile("qwen4-35b-a3b/vision-28k");
+        var (_, text) = EngineHost.Command(config, profile with { Spec = profile.Spec with { Vision = false } }, null);
+        var (_, vision) = EngineHost.Command(config, profile, "kv");
         Assert.DoesNotContain("--mmproj", text);
         Assert.DoesNotContain("--slot-save-path", text);
         Assert.Contains("--mmproj", vision);

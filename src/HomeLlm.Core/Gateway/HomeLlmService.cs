@@ -18,7 +18,8 @@ public sealed record ServiceStatus(
     TailscaleStatus Tailscale,
     IReadOnlyList<ProfileStatus> Profiles,
     string GatewayUrl,
-    SystemStatus System);
+    SystemStatus System,
+    SchedulerStatus Scheduler);
 
 public sealed class HomeLlmService : IAsyncDisposable
 {
@@ -38,14 +39,17 @@ public sealed class HomeLlmService : IAsyncDisposable
         Records = new RecordStore(config.DatabasePath, config.App.Records.KeepDays, config.App.Records.Enabled);
         Usage = new UsageStore(config.UsageDatabasePath);
         engine.Recorded += Records.Event;
+        Scheduler = new ModelScheduler(config, engine);
+        Scheduler.Recorded += Records.Event;
         sampler = new Sampler(engine, tunnel, Records);
         var maxBody = config.App.Gateway.MaxBodyMib * (1L << 20);
-        gateway = HttpHost.Build(config.App.Gateway.Port, maxBody, config.Secret("api_key"), new GatewayEndpoints(config, engine, Records, Usage, Traffic, TimeSpan.FromSeconds(config.App.Gateway.KeepAliveSeconds)).RouteAsync);
+        gateway = HttpHost.Build(config.App.Gateway.Port, maxBody, config.Secret("api_key"), new GatewayEndpoints(config, engine, Scheduler, Records, Usage, Traffic, TimeSpan.FromSeconds(config.App.Gateway.KeepAliveSeconds)).RouteAsync);
         admin = HttpHost.Build(config.App.Admin.Port, maxBody, config.Secret("admin_token"), new AdminEndpoints(this, shutdown).RouteAsync);
     }
 
     public HomeConfig Config { get; }
     public EngineHost Engine { get; }
+    public ModelScheduler Scheduler { get; }
     public TunnelHost Tunnel { get; }
     public TailscaleHost Tailscale { get; }
     public RecordStore Records { get; }
@@ -86,13 +90,16 @@ public sealed class HomeLlmService : IAsyncDisposable
         var profiles = Config.Profiles
             .Select(p => new ProfileStatus(p.Reference, p.Spec.Description, !Config.MissingFiles(p).Any()))
             .ToList();
+        var schedule = Scheduler.Status();
+        var engine = Engine.Status();
         return new ServiceStatus(
-            Engine.Status(),
+            engine with { Queued = engine.Queued + schedule.Queue.Sum(q => q.Requests) + (schedule.ActiveProfile is not null && engine.Queued == 0 ? 1 : 0) },
             Tunnel.Status(),
             Tailscale.Status(),
             profiles,
             $"http://127.0.0.1:{GatewayPort}/v1",
-            new SystemStatus(ram.UsedGib, ram.TotalGib, SystemInfo.Gpu()));
+            new SystemStatus(ram.UsedGib, ram.TotalGib, SystemInfo.Gpu()),
+            schedule);
     }
 
     public async ValueTask DisposeAsync()
@@ -105,6 +112,7 @@ public sealed class HomeLlmService : IAsyncDisposable
         await sampler.DisposeAsync();
         Records.Event("stop", new JsonObject { ["uptimeHours"] = Math.Round((DateTime.UtcNow - started).TotalHours, 2) });
         Tunnel.Stop();
+        await Scheduler.DisposeAsync();
         await Engine.StopAsync();
         foreach (var app in new[] { gateway, admin })
         {

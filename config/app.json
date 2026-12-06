@@ -19,8 +19,14 @@
     ]
   },
   "engine": {
-    "defaultProfile": "qwen4-35b-a3b/28k",
+    "defaultProfile": "qwen4-35b-a3b/vision-28k",
     "autoStart": false,
+    "autoLoad": true,
+    "scheduling": {
+      "batchSeconds": 120,
+      "fairnessSeconds": 180,
+      "switchIdleSeconds": 5
+    },
     "port": 8088,
     "threads": 8,
     "loadTimeoutSeconds": 240,

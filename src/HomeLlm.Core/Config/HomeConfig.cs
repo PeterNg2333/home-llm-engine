@@ -138,6 +138,10 @@ public sealed class HomeConfig
         }
         patch?.Invoke(app);
         var settings = app.Deserialize<AppSettings>(Json) ?? new AppSettings();
+        if (settings.Engine.DefaultProfile == "qwen4-35b-a3b/28k")
+        {
+            settings = settings with { Engine = settings.Engine with { DefaultProfile = "qwen4-35b-a3b/vision-28k" } };
+        }
         var models = new Dictionary<string, ModelSpec>();
         foreach (var file in Directory.EnumerateFiles(Path.Combine(configDir, "models"), "*.json").Order())
         {

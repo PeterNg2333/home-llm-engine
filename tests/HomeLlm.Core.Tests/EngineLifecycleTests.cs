@@ -24,12 +24,13 @@ public sealed class EngineLifecycleTests : IDisposable
         {
             ["paths"] = new JsonObject { ["data"] = "data" },
             ["runtime"] = new JsonObject { ["tag"] = "fake", ["server"] = Path.Combine(AppContext.BaseDirectory, "FakeLlamaServer.exe") },
-            ["engine"] = new JsonObject { ["port"] = port, ["loadTimeoutSeconds"] = 20, ["loadRetries"] = 1, ["maxRestarts"] = 2 },
+            ["engine"] = new JsonObject { ["port"] = port, ["loadTimeoutSeconds"] = 20, ["loadRetries"] = 1, ["maxRestarts"] = 2,
+                ["scheduling"] = new JsonObject { ["switchIdleSeconds"] = 0 } },
         }.ToJsonString());
         File.WriteAllText(Path.Combine(temp.Path, "config", "models", "fake.json"), new JsonObject
         {
             ["weights"] = new JsonObject { ["files"] = new JsonArray(new JsonObject { ["path"] = "fake.gguf" }) },
-            ["profiles"] = new JsonObject { ["test"] = new JsonObject { ["kvCache"] = false } },
+            ["profiles"] = new JsonObject { ["test"] = new JsonObject { ["kvCache"] = false }, ["other"] = new JsonObject { ["kvCache"] = false } },
         }.ToJsonString());
         config = HomeConfig.Load(temp.Path);
         model = config.FilePath(config.Model("fake"), config.Model("fake").Weights.Files[0]);
@@ -45,6 +46,23 @@ public sealed class EngineLifecycleTests : IDisposable
         engine.Dispose();
         http.Dispose();
         temp.Dispose();
+    }
+
+    [Fact]
+    public async Task SchedulerSwitchesProcessesAndRestoresOnlyTheMatchingProfilesKv()
+    {
+        var profiles = config.Model("fake").Profiles;
+        foreach (var name in profiles.Keys.ToList()) profiles[name] = profiles[name] with { KvCache = true };
+        await using var scheduler = new ModelScheduler(config, engine);
+        await scheduler.SetAutoAsync(true);
+        Task<(string? Profile, string? Cache)> Run(string profile) => scheduler.RunAsync(profile, (_, _, ct) =>
+            engine.UseSlotAsync("shared-session", slot => Task.FromResult((slot.Profile, slot.Cache)), ct), default);
+
+        Assert.Equal(("fake/test", "new"), await Run("fake/test"));
+        Assert.Equal(("fake/other", "new"), await Run("fake/other"));
+        Assert.Equal(("fake/test", "restored"), await Run("fake/test"));
+        Assert.Equal(3, Count("ready"));
+        Assert.Equal(2, engine.KvEntries().Count);
     }
 
     [Fact]
