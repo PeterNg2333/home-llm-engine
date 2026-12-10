@@ -19,7 +19,7 @@
     ]
   },
   "engine": {
-    "defaultProfile": "qwen4-35b-a3b/vision-28k",
+    "defaultProfile": "qwen4-35b-a3b/vision-96k",
     "autoStart": false,
     "autoLoad": true,
     "scheduling": {

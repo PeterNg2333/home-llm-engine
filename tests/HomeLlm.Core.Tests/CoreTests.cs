@@ -12,14 +12,16 @@ namespace HomeLlm.Core.Tests;
 public sealed class ConfigTests
 {
     [Fact]
-    public void QwenUsesOneVisionProfileByDefault()
+    public void QwenDefaultsTo96kAndKeepsThe28kProfile()
     {
         using var temp = new TempDirectory();
         var config = TestConfig.Create(temp.Path);
-        var profile = Assert.Single(config.Models["qwen4-35b-a3b"].Profiles);
-        Assert.Equal("vision-28k", profile.Key);
-        Assert.True(profile.Value.Vision);
-        Assert.Equal("qwen4-35b-a3b/vision-28k", config.App.Engine.DefaultProfile);
+        Assert.Equal("qwen4-35b-a3b/vision-96k", config.App.Engine.DefaultProfile);
+        var profile = config.Profile(config.App.Engine.DefaultProfile);
+        Assert.Equal(98304, profile.Spec.Context);
+        Assert.True(profile.Spec.Vision);
+        Assert.True(profile.Spec.KvCache);
+        Assert.Equal(28672, config.Profile("qwen4-35b-a3b/vision-28k").Spec.Context);
     }
 
     [Fact]

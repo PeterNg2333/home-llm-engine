@@ -14,7 +14,7 @@
   },
   "pricing": {
     "promptUsdPerMillion": 0.05,
-    "completionUsdPerMillion": 0.30,
+    "completionUsdPerMillion": 0.3,
     "cachedPromptUsdPerMillion": 0.01
   },
   "weights": {
@@ -42,6 +42,54 @@
     ]
   },
   "profiles": {
+    "vision-96k": {
+      "description": "UD-IQ3_XXS, 96K context, image encoder on CPU",
+      "context": 98304,
+      "vision": true,
+      "minFreeRamGib": 18.5,
+      "kvCache": true,
+      "args": [
+        "-b",
+        "512",
+        "-ub",
+        "256",
+        "-ctk",
+        "q4_0",
+        "-ctv",
+        "q4_0",
+        "--n-cpu-moe",
+        "14",
+        "--moe-cache-mib",
+        "64",
+        "-fa",
+        "on",
+        "-ngl",
+        "41",
+        "--fit",
+        "off",
+        "--moe-cache-cpu-share",
+        "0.0",
+        "--load-mode",
+        "none",
+        "--lazy-mode",
+        "off",
+        "-ot",
+        "per_layer_token_embd=CPU",
+        "--reasoning",
+        "off",
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "1",
+        "--image-max-tokens",
+        "1024",
+        "--mtmd-batch-max-tokens",
+        "64",
+        "--no-mmproj-offload",
+        "--ctx-checkpoints",
+        "0"
+      ]
+    },
     "vision-28k": {
       "description": "UD-IQ3_XXS, 28K context, image encoder on CPU",
       "context": 28672,

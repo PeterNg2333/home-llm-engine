@@ -111,11 +111,13 @@ public sealed class SchedulerTests
     [Fact]
     public async Task UnknownNamesFailBeforeQueueingAndAliasesResolveToAnActualProfile()
     {
-        await using var f = new Fixture();
+        await using var f = new Fixture(app => app["engine"]!["scheduling"]!["switchIdleSeconds"] = 0);
         await Assert.ThrowsAsync<ArgumentException>(() => Run(f, "auto"));
         await Assert.ThrowsAsync<ArgumentException>(() => Run(f, "unknown"));
-        Assert.Equal(Qwen, await Run(f, "qwen/qwen4-35b-a3b"));
-        Assert.Equal(Qwen, await Run(f, "qwen4-35b-a3b"));
+        Assert.Equal("qwen4-35b-a3b/vision-96k", await Run(f, "qwen/qwen4-35b-a3b"));
+        Assert.Equal("qwen4-35b-a3b/vision-96k", await Run(f, "qwen4-35b-a3b"));
+        Assert.Equal("gemma4-26b-a4b/vision-128k", await Run(f, "google/gemma-4-26b-a4b-it"));
+        Assert.Equal("gemma4-12b/vision-128k", await Run(f, "gemma4-12b"));
         Assert.Empty(f.Scheduler.Status().Queue);
     }
 

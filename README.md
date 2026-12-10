@@ -47,7 +47,7 @@ data/                      untracked: models, runtime, kvcache, logs, state, hom
 dist/                      untracked: the published HomeLlm.exe
 ```
 
-A profile is named `<model>/<profile>`, for example `qwen4-35b-a3b/vision-28k`.
+A profile is named `<model>/<profile>`, for example `qwen4-35b-a3b/vision-96k`.
 
 ## Quick start
 
@@ -69,21 +69,32 @@ repository or set `HOMELLM_ROOT`.
 
 | Profile | Context | Vision | Disk KV cache |
 |---|---:|---|---|
+| `qwen4-35b-a3b/vision-96k` (default) | 96K | yes, encoder on CPU | yes |
 | `qwen4-35b-a3b/vision-28k` | 28K | yes, encoder on CPU | yes |
+| `gemma4-26b-a4b/vision-128k` | 128K | yes, encoder on CPU | no |
 | `gemma4-26b-a4b/vision-8k` | 8K | yes, encoder on CPU | yes |
+| `gemma4-12b/vision-128k` | 128K | yes | no |
 | `gemma4-12b/vision-16k` | 16K | yes | yes |
 | `gemma4-12b/vision-32k` | 32K | yes | no |
 
-Gemma needs `--swa-full` for restored snapshots to be reused. At 32K that overflows 16 GB of
-VRAM, so the 32K profile runs without the disk cache.
+The long-context profiles were checked on an RTX 5070 Ti 16GB with 32GB system RAM.
+Qwen 96K keeps 14 MoE layers' expert weights on the CPU; Gemma 26B 128K keeps five.
+This leaves more VRAM for context without changing the model or KV quantization.
+See [context measurements and tradeoffs](docs/MODEL-CONTEXT.md) for the workload and results.
 
-Qwen has one profile for both text and images, `vision-28k`, which is also the default.
-An old `qwen4-35b-a3b/28k` default in local settings is mapped to `vision-28k` when loading configuration.
+Gemma needs `--swa-full` for restored disk snapshots to be reused. Its long-context profiles
+use the normal sliding window to keep memory bounded and disable disk KV caching. The
+16K/8K profiles retain full-window SWA and disk caching for shorter conversations.
+The 128K Gemma profiles are listed first, so bare model IDs and canonical slugs select them.
+
+Both Qwen profiles handle text and images. New configurations default to `vision-96k`;
+an explicitly selected `vision-28k` still uses 28K. An old `qwen4-35b-a3b/28k` default in local
+settings continues to map to `vision-28k` when loading configuration.
 The CPU image encoder stays loaded while the engine runs; processing text does not unload it.
 Idle sleep is not enabled. llama.cpp's optional `--sleep-idle-seconds` unloads the whole model,
 including its KV cache, and reloads it on the next request.
 
-The Qwen profile uses the model's built-in MTP head for speculative decoding
+The Qwen profiles use the model's built-in MTP head for speculative decoding
 (`--spec-type draft-mtp --spec-draft-n-max 1`). On an RTX 5070 Ti this lifts generation from about
 80 to 87-100 tok/s for one user; drafting more than one token was slower, because the experts kept
 on the CPU dominate verification. The draft state is saved and restored with the disk KV cache.
@@ -94,7 +105,7 @@ unchanged.
 ## API
 
 The panel's **Auto** mode loads the model named by each agent request. Set `model` to an ID
-from `/v1/models`, for example `qwen4-35b-a3b/vision-28k`; `auto` itself is not a model ID.
+from `/v1/models`, for example `qwen4-35b-a3b/vision-96k`; `auto` itself is not a model ID.
 Bare model IDs and canonical slugs are also accepted. They use that model's configured default
 profile, or its first declared profile. Omitting `model` captures the current profile, or the
 default if none is loaded, when the request arrives.
@@ -290,7 +301,7 @@ represents the current second.
 | Endpoint | Action |
 |---|---|
 | `GET /admin/status` | Engine, KV cache, tunnel, RAM and VRAM, profiles |
-| `POST /admin/engine/start` `{"profile": "qwen4-35b-a3b/vision-28k"}` | Enter Manual mode and load the profile after the active response finishes |
+| `POST /admin/engine/start` `{"profile": "qwen4-35b-a3b/vision-96k"}` | Enter Manual mode and load the profile after the active response finishes |
 | `POST /admin/engine/auto` `{"enabled": true}` | Toggle Auto scheduling; admin changes affect the running instance |
 | `POST /admin/engine/stop` | Unload |
 | `POST /admin/kv/clear` | Delete all snapshots |

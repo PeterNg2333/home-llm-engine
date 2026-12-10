@@ -30,6 +30,38 @@
     ]
   },
   "profiles": {
+    "vision-128k": {
+      "description": "Q6_K, 128K context, vision on GPU, no disk KV cache",
+      "context": 131072,
+      "vision": true,
+      "minFreeRamGib": 12,
+      "kvCache": false,
+      "args": [
+        "-b",
+        "512",
+        "-ub",
+        "512",
+        "-fa",
+        "on",
+        "-ctk",
+        "q8_0",
+        "-ctv",
+        "q8_0",
+        "-ngl",
+        "99",
+        "--fit",
+        "off",
+        "--jinja",
+        "--reasoning",
+        "off",
+        "--image-max-tokens",
+        "512",
+        "--mtmd-batch-max-tokens",
+        "64",
+        "--ctx-checkpoints",
+        "0"
+      ]
+    },
     "vision-16k": {
       "description": "Q6_K, 16K context, vision on GPU",
       "context": 16384,

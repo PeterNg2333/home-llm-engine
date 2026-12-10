@@ -96,7 +96,7 @@ public sealed class GatewayTests : IAsyncLifetime
     [Fact]
     public async Task SchedulerUsesAgentModelNamesForChatAndCallAndReportsMode()
     {
-        const string profile = "qwen4-35b-a3b/vision-28k";
+        const string profile = "qwen4-35b-a3b/vision-96k";
         engine.Attach(new LlamaClient(new HttpClient(), llama.Url, "key"), engine.Store, profile);
         using var mode = await PostAsync("/admin/engine/auto", new JsonObject { ["enabled"] = true }, "admin_token", true);
         mode.EnsureSuccessStatusCode();
