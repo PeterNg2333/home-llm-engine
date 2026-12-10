@@ -21,6 +21,9 @@ Gemma 26B 128K retains IQ4_XS weights and q8 KV. Five CPU MoE layers instead of 
 more GPU headroom. Gemma 12B 128K retains Q6_K weights, q8 KV and the GPU image encoder;
 it offers the largest VRAM reserve of these configurations. Its lower generation speed
 means a smaller parameter count does not imply a faster response than the MoE models.
+The Gemma 12B runtime reported all 49/49 model layers offloaded to GPU, with about
+787.5 MiB of CPU-mapped weight buffer remaining; the measured rate already uses that
+GPU-offload configuration and is not an estimate of CPU expert offloading.
 
 Both long-context Gemma profiles use their normal sliding attention window. Disk snapshot
 reuse requires `--swa-full` in this runtime, which increases memory use, so disk KV caching
