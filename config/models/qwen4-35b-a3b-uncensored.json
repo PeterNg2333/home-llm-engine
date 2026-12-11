@@ -1,0 +1,95 @@
+{
+  "name": "Qwen4 35B-A3B Uncensored (Kitani, Q3_K_M)",
+  "ownedBy": "kitaniai",
+  "canonicalSlug": "kitaniai/qwen4-35b-a3b-uncensored",
+  "tokenizer": "Qwen",
+  "created": 1796342400,
+  "reasoningEfforts": {
+    "minimal": "low",
+    "low": "low",
+    "medium": "high",
+    "high": "xhigh",
+    "xhigh": "xhigh",
+    "max": "xhigh"
+  },
+  "weights": {
+    "repo": "bartowski/kitaniai_Qwen4-35B-A3B-Uncensored-GGUF",
+    "revision": "e881d9599d7c0f606376538438087ace29051789",
+    "files": [
+      {
+        "path": "kitaniai_Qwen4-35B-A3B-Uncensored-Q3_K_M.gguf",
+        "sha256": "915aa781749de6f9195b29b05efd45f0e79b891ee873ab4305a4981864fe8292"
+      }
+    ]
+  },
+  "mmproj": {
+    "repo": "bartowski/kitaniai_Qwen4-35B-A3B-Uncensored-GGUF",
+    "revision": "e881d9599d7c0f606376538438087ace29051789",
+    "files": [
+      {
+        "path": "mmproj-kitaniai_Qwen4-35B-A3B-Uncensored-f16.gguf",
+        "sha256": "2cc37b21d576fe29e6bb105d54eabbfda5cedb67718adb7cbbb1291db2b3cc33"
+      }
+    ]
+  },
+  "profiles": {
+    "vision-96k": {
+      "description": "Q3_K_M, 96K context, image encoder on CPU",
+      "context": 98304,
+      "vision": true,
+      "minFreeRamGib": 20,
+      "kvCache": true,
+      "args": [
+        "-b", "512",
+        "-ub", "256",
+        "-ctk", "q4_0",
+        "-ctv", "q4_0",
+        "--n-cpu-moe", "16",
+        "--moe-cache-mib", "64",
+        "-fa", "on",
+        "-ngl", "41",
+        "--fit", "off",
+        "--moe-cache-cpu-share", "0.0",
+        "--load-mode", "none",
+        "--lazy-mode", "off",
+        "-ot", "per_layer_token_embd=CPU",
+        "--reasoning", "off",
+        "--spec-type", "draft-mtp",
+        "--spec-draft-n-max", "1",
+        "--image-max-tokens", "1024",
+        "--mtmd-batch-max-tokens", "64",
+        "--no-mmproj-offload",
+        "--ctx-checkpoints", "0"
+      ]
+    },
+    "vision-28k": {
+      "description": "Q3_K_M, 28K context, image encoder on CPU",
+      "context": 28672,
+      "vision": true,
+      "minFreeRamGib": 19,
+      "kvCache": true,
+      "args": [
+        "-b", "512",
+        "-ub", "256",
+        "-ctk", "q4_0",
+        "-ctv", "q4_0",
+        "--n-cpu-moe", "14",
+        "--moe-cache-mib", "64",
+        "-fa", "on",
+        "-ngl", "41",
+        "--fit", "off",
+        "--moe-cache-cpu-share", "0.0",
+        "--load-mode", "none",
+        "--lazy-mode", "off",
+        "-ot", "per_layer_token_embd=CPU",
+        "--reasoning", "off",
+        "--spec-type", "draft-mtp",
+        "--spec-draft-n-max", "1",
+        "--image-max-tokens", "1024",
+        "--mtmd-batch-max-tokens", "64",
+        "--no-mmproj-offload",
+        "--ctx-checkpoints", "0"
+      ]
+    }
+  }
+}

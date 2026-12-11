@@ -4,6 +4,36 @@ Updated 2026-12-11.
 
 ## State
 
+- Installed the separate `qwen4-35b-a3b-uncensored` model with Bartowski/Kitani
+  Q3_K_M weights (29,715,747,520 bytes) and the matching F16 projector
+  (899,283,520 bytes), revision `e881d9599d7c0f606376538438087ace29051789`.
+  Both files were SHA256 verified and have downloader verification markers.
+  New 96K/28K profiles passed real gateway Chinese arithmetic/image checks,
+  native slot save/erase/restore and 96,256/26,624-token retrieval without truncation.
+  Existing config tests: 20 passed. Evidence is in `data/uncensored-install-20261211/`.
+  The app was restarted to discover the manifest; no executable rebuild is needed.
+  The default remains the original Qwen. After installation testing, the owner asked
+  to load `qwen4-35b-a3b-uncensored/vision-96k`; it is now Ready in Manual mode and
+  must remain running. A subsequent real gateway request returned `391` for
+  `17 * 23`. No cloud reference price is assigned to the finetune.
+  Shipping scope is this model manifest and its README/context/handoff docs on
+  `chore/model-context-balance`. There is no CI/CD trigger or remote deployment;
+  these external JSON changes are already active in the local app and require
+  no executable replacement. Roll back runtime selection by loading the original
+  `qwen4-35b-a3b/vision-96k`; keep both sets of weights and private state.
+  Ship gate: `dotnet test tests/HomeLlm.Core.Tests --no-restore --verbosity minimal
+  --blame-hang-timeout 60s` passed 135 tests; `node --test tests/ui/*.test.cjs`
+  passed 8. Native `maintainable-check ... --checks json --json
+  config/models/qwen4-35b-a3b-uncensored.json` checked one file with zero errors
+  and warnings; Markdown/C# are outside that selected check. Release publish to
+  a temporary output succeeded and produced exactly the running executable's
+  SHA256 `b1054cc11f35e01e05592b81963b2ed5307b4a656359beff91d534c2de231e04`.
+  Temporary publish output and probe bytecode were removed; scripts and verification
+  evidence remain Git-ignored under `data/uncensored-install-20261211/`.
+  Staged-source scanning found no local credentials; weights, state and local config
+  remain excluded. No pending implementation work; the next use is panel Chat
+  or the gateway with `qwen4-35b-a3b-uncensored/vision-96k`.
+
 - Remote monitor ship checkpoint: `/monitor/` uses the exact shared desktop assets in
   `src/HomeLlm.Ui`. Remote credentials allow only status, model Off and whole-app Restart
   while a model is Ready. Off persists across app restarts until local Load/Auto On. The
@@ -38,7 +68,7 @@ Updated 2026-12-11.
   - `remote.js:74` complexity 11/10: two allowlisted actions, confirmation and failure handling;
     kept together as one small remote action lifecycle.
 
-- Session closeout: implementation checkpoint `bd887ff` adds the balanced context profiles. HomeLlm was subsequently reopened at the owner's request and Qwen `vision-96k` is intentionally left running; do not treat that app or its child engine as a disposable test server. A real gateway request with 90,221 prompt tokens returned the calibration code `X9P7K2` in about 45 seconds; the API advertised 98,304 context tokens and `local.loaded: true`. Local evidence is `data/context-balance-20261210/reopen-96k-test.json`.
+- Earlier context-profile checkpoint `bd887ff` added the balanced profiles. A real gateway request with 90,221 prompt tokens returned the calibration code `X9P7K2` in about 45 seconds; the API advertised 98,304 context tokens and `local.loaded: true`. Local evidence is `data/context-balance-20261210/reopen-96k-test.json`. The current loaded profile is the uncensored 96K profile recorded above; do not treat the app or its child engine as a disposable test server.
 - OpenCode runs on another computer. This session did not modify its configuration. HomeLlm already advertises per-profile `context_length` and per-request usage; an OpenCode custom-provider model should use the selected profile's limit (Qwen 96K: 98,304), with compaction enabled. CPU/GPU performance estimates discussed in chat are not full-GPU measurements.
 - Auto scheduling is implemented by `Engine/ModelScheduler.cs`, shared by chat, streaming and call requests. Agents specify an actual `model` (advertised profile, model ID or canonical slug); there is no prompt-based routing and no literal `auto` model. `engine.autoLoad` defaults on in the bundled config. Manual controls and shutdown serialize with the scheduler; direct engine slot calls remain a low-level testing/runtime boundary.
 - `engine.scheduling` defaults: 120-second batch, 180-second fairness threshold, 5-second switch grace. The single worker finishes active responses and saves KV before switching. Per-profile FIFO queues, cancellation, queue/load deadlines and load-failure batch rejection are covered by scheduler tests. The production clock uses monotonic elapsed time. Status exposes active/next profiles and per-profile queue counts/waits; lifecycle events go through the existing records path. See `docs/AUTO-SCHEDULER.md` for the contract.

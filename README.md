@@ -71,6 +71,8 @@ repository or set `HOMELLM_ROOT`.
 |---|---:|---|---|
 | `qwen4-35b-a3b/vision-96k` (default) | 96K | yes, encoder on CPU | yes |
 | `qwen4-35b-a3b/vision-28k` | 28K | yes, encoder on CPU | yes |
+| `qwen4-35b-a3b-uncensored/vision-96k` | 96K | yes, encoder on CPU | yes |
+| `qwen4-35b-a3b-uncensored/vision-28k` | 28K | yes, encoder on CPU | yes |
 | `gemma4-26b-a4b/vision-128k` | 128K | yes, encoder on CPU | no |
 | `gemma4-26b-a4b/vision-8k` | 8K | yes, encoder on CPU | yes |
 | `gemma4-12b/vision-128k` | 128K | yes | no |
@@ -101,6 +103,15 @@ on the CPU dominate verification. The draft state is saved and restored with the
 
 To add a model, add a file to `config/models/`. A profile's `args` are passed to `llama-server`
 unchanged.
+
+The separate **Qwen4 35B-A3B Uncensored (Kitani, Q3_K_M)** entry uses
+[Bartowski's GGUF quantization](https://huggingface.co/bartowski/kitaniai_Qwen4-35B-A3B-Uncensored-GGUF)
+of [Kitani's refusal-reduced checkpoint](https://huggingface.co/kitaniai/Qwen4-35B-A3B-Uncensored).
+Its Q3_K_M weights are 29.72 GB and its F16 image projector is 0.90 GB; both are pinned and
+SHA256 checked. It runs locally, with CPU/GPU weight offloading. Select its 96K or 28K profile
+in the panel, or send the profile ID in the API's `model` field. The original Qwen remains
+the default. The modification reduces refusals; it does not guarantee unrestricted responses.
+The uncensored entry has no configured cloud reference price.
 
 ## API
 

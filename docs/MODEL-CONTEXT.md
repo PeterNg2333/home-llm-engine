@@ -6,6 +6,18 @@ were downloaded. Context includes instructions, tools, conversation, images and 
 
 ## Recommended profiles
 
+The separate `qwen4-35b-a3b-uncensored` entry was verified on the same machine on
+2026-12-11 with Bartowski's Q3_K_M quantization of Kitani's checkpoint and its F16
+vision projector. Its `vision-96k` profile keeps 16 CPU MoE layers and requires
+20 GiB free RAM before loading; `vision-28k` keeps 14 and requires 19 GiB.
+Both passed a Traditional Chinese arithmetic response, a red-image check, native
+slot save/erase/restore including MTP state, and three-code retrieval from prompts
+of 96,256 and 26,624 tokens respectively, without truncation. GPU samples during
+these checks retained at least 2,521 MiB free. These are capacity and smoke checks;
+they do not establish reasoning quality or refusal behavior. The measurements in
+the table below remain for the original checkpoints. Local evidence is in
+`data/uncensored-install-20261211/`.
+
 | Profile | Short generation | Long prompt processing | Minimum free VRAM observed | Disk KV cache |
 |---|---:|---:|---:|---|
 | `qwen4-35b-a3b/vision-96k` | 79.3 tok/s | 1,908 tok/s | 1,140 MiB | yes |
