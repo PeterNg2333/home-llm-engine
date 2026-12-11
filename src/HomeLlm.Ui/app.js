@@ -1,4 +1,5 @@
-const host = window.chrome?.webview ?? window.homellmMock;
+const remote = !!window.homellmRemote;
+const host = window.chrome?.webview ?? window.homellmRemote ?? window.homellmMock;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const send = (cmd, data = {}) => host?.postMessage({ cmd, ...data });
@@ -12,7 +13,7 @@ const pct = (a, b) => b > 0 ? Math.round(a / b * 100) : null;
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { } } };
 
 let S = null;
-let page = 'model';
+let page = remote ? 'dashboard' : 'model';
 let range = 60;
 let period = 'today';
 let selected = null;
@@ -45,6 +46,7 @@ function toast(text, error) {
 
 const titles = { model: 'Model', dashboard: 'Dashboard', resources: 'Resources', connection: 'Connection', settings: 'Settings' };
 function go(name) {
+  if (remote && !['model', 'dashboard', 'resources'].includes(name)) return;
   page = name;
   $$('#nav button').forEach(b => {
     b.classList.toggle('active', b.dataset.page === name);
@@ -53,7 +55,7 @@ function go(name) {
   });
   $$('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + name));
   $('#title').textContent = titles[name];
-  $('#modelSeg').hidden = name !== 'model';
+  $('#modelSeg').hidden = remote || name !== 'model';
   $('#rangeSeg').hidden = name !== 'dashboard';
   render();
 }
@@ -126,11 +128,14 @@ function renderModel() {
     const active = (b.dataset.auto === 'true') === scheduler.autoLoad;
     b.classList.toggle('active', active);
     b.setAttribute('aria-pressed', String(active));
-    b.disabled = scheduler.changingMode;
+    b.disabled = remote || scheduler.changingMode;
   });
   $('#schedulerHint').textContent = scheduler.changingMode ? 'Waiting for the current response before changing mode…'
     : scheduler.autoLoad ? 'Requests load the model named by your agent. Models switch between complete responses.'
     : 'Requests use the loaded model. Enable Auto to switch models from API requests.';
+  if (remote) $('#schedulerHint').textContent = S.remote.off
+    ? 'Model is Off. Turn it On at the model PC to resume.'
+    : 'Model On and selection are local only. Off finishes active work and disables Auto. Restart restores the same model and mode.';
   $('#schedulerActive').textContent = scheduler.activeProfile
     ? `${e.state === 'Ready' && e.profile === scheduler.activeProfile ? 'Serving' : 'Loading'} ${scheduler.activeProfile}`
     : scheduler.nextProfile ? `Next: ${scheduler.nextProfile}` : 'Idle';
@@ -153,6 +158,11 @@ function renderModel() {
   $('#heroError span').textContent = e.error ?? '';
   $('#loadBtn').disabled = (!scheduler.autoLoad && running) || !sel?.downloaded || !!S.download.profile || scheduler.changingMode;
   $('#unloadBtn').disabled = (!scheduler.autoLoad && e.state === 'Stopped') || scheduler.changingMode;
+  if (remote) {
+    $('#unloadBtn').innerHTML = icon('stop') + 'Turn model Off';
+    $('#unloadBtn').disabled = !host.connected || host.busy || scheduler.changingMode || S.remote.off;
+    $('#remoteRestart').disabled = !host.connected || host.busy || !S.remote.canRestart;
+  }
   $('#mRam').textContent = e.ramGib?.toFixed(2) ?? '–';
   $('#mCtx').textContent = fmt(e.contextUsed);
   $('#mCtxMax').textContent = e.context ? '/ ' + ctxK(e.context) : '';
@@ -167,10 +177,10 @@ function renderModel() {
       const right = isLoaded
         ? `<span class="badge ${stateClass(e.state)}"><span class="dot ${stateClass(e.state)}"></span>${e.state}</span>`
         : dl ? `<button class="icon danger" data-cancel data-tip="Pause download">${icon('x')}</button>`
-        : !p.downloaded ? `<button class="icon" data-download="${esc(p.reference)}" data-tip="Download">${icon('download')}</button>`
+        : !p.downloaded ? (remote ? '<span class="muted">Not downloaded</span>' : `<button class="icon" data-download="${esc(p.reference)}" data-tip="Download">${icon('download')}</button>`)
         : `<span class="icon muted" data-tip="Downloaded">${icon('check')}</span>`;
-      return `<div class="item selectable ${p.reference === selected ? 'sel' : ''}" data-ref="${esc(p.reference)}">
-        <span class="radio"></span>
+      return `<div class="item ${remote ? '' : `selectable ${p.reference === selected ? 'sel' : ''}`}" ${remote ? '' : `data-ref="${esc(p.reference)}"`}>
+        ${remote ? '' : '<span class="radio"></span>'}
         <div class="item-main">
           <div class="item-title" data-tip="${esc(p.description)}">${esc(p.reference)}</div>
           ${dl ? `<div class="progress"><span></span></div><div class="muted mono">${esc(S.download.text)}</div>` : `<div class="chips">${profileChips(p)}</div>`}
@@ -206,6 +216,7 @@ $('#profiles').ondblclick = ev => {
 };
 $('#loadBtn').onclick = () => send('load', { profile: selected });
 $('#unloadBtn').onclick = () => send('unload');
+$('#remoteRestart').onclick = () => send('remoteRestart');
 
 const hover = new Map();
 function nice(v) {
@@ -314,7 +325,7 @@ function renderResources() {
   const sys = S.system, gpu = sys.gpu;
   meter('#ramBar', '#ramText', sys.ramUsedGib, sys.ramTotalGib);
   meter('#vramBar', '#vramText', gpu?.usedGib ?? 0, gpu?.totalGib ?? 0);
-  const memOpts = total => ({ max: total, tick: t => t.toFixed(0), value: v => v.toFixed(1) + ' GiB', seconds: n => ago(n) });
+  const memOpts = total => ({ max: total, tick: t => t.toFixed(0), value: v => v.toFixed(1) + ' GiB', seconds: n => ago(n * (remote ? 2 : 1)) });
   chart($('#ramChart'), memory.ram, cssVar('--accent'), memOpts(sys.ramTotalGib));
   if (gpu) chart($('#vramChart'), memory.vram, cssVar('--accent'), memOpts(gpu.totalGib));
   ring('gpuRing', gpu?.utilization);
@@ -329,7 +340,7 @@ function renderResources() {
   $('#hitText').textContent = `${fmt(S.today.cached)} / ${fmt(S.today.prompt)}`;
 
   const kv = S.kv;
-  $('#kvText').textContent = `${kv.entries.length} · ${kv.usedGib.toFixed(2)} / ${kv.maxGib} GiB`;
+  $('#kvText').textContent = `${kv.sessions ?? kv.entries.length} · ${kv.usedGib.toFixed(2)} / ${kv.maxGib} GiB`;
   $('#kvBar').style.width = Math.max(kv.usedGib > 0 ? 1 : 0, kv.usedGib / kv.maxGib * 100) + '%';
   if (changed('kv', kv.entries.map(x => [x.id, x.mib, Math.floor(x.ageSeconds / 60), x.inSlot]))) {
     $('#kvRows').innerHTML = kv.entries.length ? kv.entries.map(x => `<div class="item">
@@ -339,7 +350,7 @@ function renderResources() {
       <span class="chip" data-tip="Size on disk">${icon('db')}${x.mib >= 1024 ? (x.mib / 1024).toFixed(2) + ' GiB' : Math.round(x.mib) + ' MiB'}</span>
       <span class="chip" data-tip="Last used">${icon('clock')}${ago(x.ageSeconds)}</span>
       <button class="icon danger" data-drop="${esc(x.id)}" data-tip="Delete">${icon('trash')}</button></div>`).join('')
-      : `<div class="item muted">${icon('db')}<span>Empty</span></div>`;
+      : `<div class="item muted">${icon('db')}<span>${remote ? 'Session details are available on the model PC.' : 'Empty'}</span></div>`;
   }
   const t = S.today;
   $('#tIn').textContent = fmt(t.prompt);
@@ -363,6 +374,7 @@ function renderConnection() {
   $('#tsToggle').disabled = !ts.installed || !ts.connected;
   $('#tsIp').textContent = [ts.dnsName, ts.ip].filter(Boolean).join(' · ');
   $('#apiUrl').textContent = S.gateway;
+  $('#monitorUrl').textContent = S.monitor;
   const model = (S.engine.profile ?? S.settings.defaultProfile ?? '').split('/')[0];
   $('#curl').textContent = `curl ${S.gateway}/chat/completions \\\n  -H "Authorization: Bearer $HOMELLM_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${model}","messages":[{"role":"user","content":"hi"}]}'`;
 }
@@ -509,10 +521,12 @@ host?.addEventListener('message', ev => {
     memory.vram.push(m.system.gpu?.usedGib ?? 0);
     for (const k in memory) if (memory[k].length > 300) memory[k].shift();
     render();
-  } else if (m.type === 'toast') toast(m.text, m.error);
+  } else if (m.type === 'remoteConnection') render();
+  else if (m.type === 'toast') toast(m.text, m.error);
   else if (m.type === 'apiKey') $('#apiKey').textContent = m.value;
   else if (m.type.startsWith('chat')) onChat(m);
 });
 window.addEventListener('resize', render);
 applyTheme(store.get('theme') ?? 'light');
+if (remote) go('dashboard');
 send('ready');

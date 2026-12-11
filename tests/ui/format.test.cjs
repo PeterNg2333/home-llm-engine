@@ -4,7 +4,7 @@ const { readFileSync } = require('node:fs');
 const { resolve } = require('node:path');
 const { runInNewContext } = require('node:vm');
 
-const source = readFileSync(resolve(__dirname, '../../src/HomeLlm.App/ui/format.js'), 'utf8');
+const source = readFileSync(resolve(__dirname, '../../src/HomeLlm.Ui/format.js'), 'utf8');
 const hkd = runInNewContext(source + '\nhkd;');
 
 test('converts USD estimates into explicitly labelled HKD amounts', () => {

@@ -39,7 +39,7 @@ src/
     Processes/             child processes, job object, RAM and VRAM
     Tunnel/                cloudflared
   HomeLlm.App/             tray app and WebView2 host (HomeLlm.exe)
-    ui/                    panel HTML, CSS and JS, embedded in the exe
+  HomeLlm.Ui/              shared desktop/remote HTML, CSS and JS, embedded in both hosts
 tests/
   HomeLlm.Core.Tests/
   FakeLlamaServer/         stand-in llama-server for lifecycle tests
@@ -146,6 +146,45 @@ The gateway listens on `http://127.0.0.1:8089`. Every request needs
 For an OpenAI-compatible agent, set the base URL to `http://127.0.0.1:8089/v1` and the API key to
 the gateway key. Usage counters are always persisted in `data/usage.db` (independent of `records.enabled`),
 and cloud reference prices per million tokens are configured under `pricing` in each `config/models/<model>.json`.
+
+## Remote monitor
+
+Open `http://<model PC tailnet IP>:8089/monitor` in a browser. It uses the same host and port
+as the API; replace the API's `/v1` suffix with `/monitor`. No extra Tailscale forwarding is
+needed. On the model PC, **Connection → Remote monitor** copies the URL and the separate
+**monitor key**. Paste that key into the monitor's Connect form. The key stays in page memory
+until disconnect/reload; it is never placed in the URL or browser storage. The monitor key
+is generated in `data/state/monitor_token` and cannot call inference or local admin endpoints.
+
+The page refreshes every two seconds with model/Auto status, queues, RAM, VRAM, disk KV usage,
+today/week/month usage, live token rates and recent request timings. It omits prompts, session
+IDs, filesystem paths and upstream error details. Recent requests and live rates reset when
+the app restarts; aggregate usage is persisted.
+
+Desktop and remote use the same UI files in `src/HomeLlm.Ui`: the sidebar, Model, Dashboard,
+Resources, theme switching, usage periods and graphs are shared. `remote.js` connects the browser
+to the monitor API; the remote host hides Chat, Connection, Settings and local-only controls.
+Authorization remains enforced by the server. The remote Model page provides Off and Restart;
+KV session details remain available only on the model PC.
+
+Remote controls are limited to:
+
+- **Turn model Off**: finish the active response, reject queued work, disable Auto and unload
+  the model. The app, Tailscale connection and monitor stay running. The Off latch persists in
+  `data/state/remote_off`, so restarting the app or sending API requests cannot turn it back on.
+  Use **Load** or enable **Auto** on the model PC to clear the latch (the local admin API also
+  counts as local control).
+- **Restart app**: allowed only while a model is Ready. Finish the active response and reject
+  queued work, restart the whole HomeLlm app and its child model process, then restore the same
+  profile and Auto/manual mode. It cannot select a different profile or start a stopped model.
+  Off and Restart are serialized; an accepted restart rejects further controls with 409 until
+  the new app starts. If model loading fails, inspect the local panel/logs.
+
+Programmatic access uses `Authorization: Bearer <monitor key>`: `GET /monitor/status`,
+`POST /monitor/off`, and `POST /monitor/restart` (202 accepted). Off can be repeated. Do not
+automatically retry Restart after a connection failure: reconnect and inspect status first.
+There is no remote On, Auto enable, model selection, download, cache deletion or app shutdown.
+Keep the existing gateway key for inference clients and the admin token on the model PC.
 
 ## Disk KV cache
 
@@ -313,7 +352,7 @@ represents the current second.
 
 ```powershell
 dotnet test
-node --test tests/ui/format.test.cjs
+node --test tests/ui/*.test.cjs
 ```
 
 The tests use a fake `llama-server` and need no model. `EngineLifecycleTests` start the fake as a

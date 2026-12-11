@@ -1,8 +1,42 @@
 # Handoff
 
-Updated 2026-12-10.
+Updated 2026-12-11.
 
 ## State
+
+- Remote monitor ship checkpoint: `/monitor/` uses the exact shared desktop assets in
+  `src/HomeLlm.Ui`. Remote credentials allow only status, model Off and whole-app Restart
+  while a model is Ready. Off persists across app restarts until local Load/Auto On. The
+  local Windows app is the deployment target; this repository has no GitHub Actions or
+  automatic deployment workflow. Ship the current `chore/model-context-balance` branch;
+  no merge to `main` or PR was requested. Keep the owner's running model and private data.
+- Verification commands: `dotnet test tests/HomeLlm.Core.Tests --no-restore` (135 passed),
+  `node --test tests/ui/*.test.cjs` (8 passed), Release `dotnet publish`, and `git diff --check`.
+  Real browser checks cover 320/768/1024/1440px, authenticated live metrics, navigation,
+  hidden local-only controls, theme switching and disconnect. Off and Restart were tested
+  with isolated fake models; do not use those controls to clean up the owner's live model.
+- Native-check disposition: the repo has no `checkignore.json`/`check.json`. An additional
+  `maintainable-check check --root . --checks javascript,json --json` probe over UI, tests
+  and config checked 9 files. New modules/tests and four JSON configs have 0 errors and
+  one warning. C#, HTML and CSS are outside this checker's coverage; .NET build/tests and
+  browser checks cover those boundaries. `config/local.json` was correctly Git-ignored.
+  The shared renderer retains 21 `func-style` errors also present in the Git HEAD desktop
+  renderer; no policy suppression or unrelated renderer refactor was added. Baseline vs
+  current renderer metrics: 494 vs 508 source lines, maximum complexity 44 vs 52, maximum
+  depth 3 vs 3. The added remote-state/profile guards account for the increased complexity.
+  Remaining native warnings and disposition (all `src/HomeLlm.Ui/`):
+  - `app.js:1` max-lines 508/300: one existing plain-script renderer, retained for UI reuse.
+  - `app.js:104` complexity 11/10: existing render dispatcher; retained.
+  - `app.js:124` complexity 52/10: existing model renderer plus remote control guards; retained.
+  - `app.js:174` complexity 11/10: profile row renderer handles local and read-only variants.
+  - `app.js:264` complexity 11/10: existing dashboard renderer; retained.
+  - `app.js:299` complexity 14/10: existing recent-request row renderer; retained.
+  - `app.js:324` complexity 22/10: resources renderer adds remote-safe KV totals/details.
+  - `app.js:459` complexity 14/10: existing desktop chat validation; retained.
+  - `app.js:485` complexity 20/10: existing desktop chat events; retained.
+  - `app.js:522` max-depth 3/2: existing bounded RAM/VRAM history loop; retained.
+  - `remote.js:74` complexity 11/10: two allowlisted actions, confirmation and failure handling;
+    kept together as one small remote action lifecycle.
 
 - Session closeout: implementation checkpoint `bd887ff` adds the balanced context profiles. HomeLlm was subsequently reopened at the owner's request and Qwen `vision-96k` is intentionally left running; do not treat that app or its child engine as a disposable test server. A real gateway request with 90,221 prompt tokens returned the calibration code `X9P7K2` in about 45 seconds; the API advertised 98,304 context tokens and `local.loaded: true`. Local evidence is `data/context-balance-20261210/reopen-96k-test.json`.
 - OpenCode runs on another computer. This session did not modify its configuration. HomeLlm already advertises per-profile `context_length` and per-request usage; an OpenCode custom-provider model should use the selected profile's limit (Qwen 96K: 98,304), with compaction enabled. CPU/GPU performance estimates discussed in chat are not full-GPU measurements.
@@ -35,7 +69,7 @@ Updated 2026-12-10.
 
 ## Panel
 
-- `PanelForm` hosts WebView2. The UI lives in `src/HomeLlm.App/ui/` (plain HTML, CSS, JS, no build step) and is embedded in the exe, served from `https://homellm.ui/`. Navigation away from that origin is blocked.
+- `PanelForm` hosts WebView2. Desktop and remote share `src/HomeLlm.Ui/` (plain HTML, CSS, JS, no build step). Both projects embed those same assets; WebView2 serves them from `https://homellm.ui/`, and the gateway from `/monitor/`. Navigation away from the WebView2 origin is blocked. `remote.js` is inactive in WebView2; in a browser it adapts the public monitor data for the shared renderer and allows only Off and guarded Restart.
 - The page and C# talk only through WebView2 web messages: the page sends `{cmd: ...}`; `TrayContext` refreshes every second and `PanelForm` posts a `status` snapshot built by `UiSnapshot` (only while the window is visible). No HTTP port is involved.
 - Chat in the panel goes through the normal gateway (`ChatProxy`, streaming), so it shows up on the Dashboard and in usage like any client. Each chat has its own `session_id`, so follow-ups use the KV cache.
 - The panel follows the `projteam-openrouter-proxy` UI's neutral surfaces, indigo accents, labelled sidebar, cards and period controls; light is the default for new preferences, and dark/system themes remain available.
@@ -46,6 +80,32 @@ Updated 2026-12-10.
 - WebView2 profile data is in `data/webview2`. DevTools are on only when a debugger is attached.
 
 ## Remote access: Tailscale
+
+- Remote monitor uses the same gateway at `/monitor` with a separate `monitor_token` (copy it
+  from the local panel's Connection tab). Only status, model Off and whole-app Restart are
+  exposed. Restart requires a Ready model, waits for active work and resumes that same profile
+  and Auto/manual mode. `data/state/remote_off` survives app restarts and blocks automatic
+  startup/resume until local Load or Auto On clears it. The local admin API can also clear it.
+  Monitor data omits paths, session IDs and upstream errors; the browser holds its key only
+  in memory. See README's Remote monitor section for routes and behavior.
+- Monitor verification: 135 .NET tests and 8 dependency-free UI tests pass. HTTP tests check that the remote host serves the exact shared desktop
+  UI files. Node tests cover the remote adapter's command allowlist, data mapping, disconnect
+  and inactivity in desktop hosts. Headless Edge verified the shared Dashboard/Resources/Model
+  UI, local-only controls hidden, navigation guards, login failures, Off, blocked Restart after
+  Off, disconnect and no JavaScript exceptions at 320/768/1024/1440px.
+- The shared-UI Release is installed as `dist/HomeLlm.exe`. Live authenticated browser checks
+  passed on all four widths, including Model/Resources navigation and theme switching. The
+  previously loaded `qwen4-35b-a3b/vision-96k` profile and manual mode were restored. The monitor
+  URL and key are unchanged. `dist/monitor-update/HomeLlm.exe` retains the previous monitor build.
+- Initial monitor verification: 128 .NET tests and 3 UI format tests passed, including 23 monitor HTTP
+  permission/action tests plus scheduler coverage for restart
+  readiness, draining, control ordering, browser cancellation, persistence and resume. An
+  isolated WinForms app built from the same sources with a fake llama-server changed its PID
+  on remote Restart, restored the same model/Auto mode, and stayed Off across another app
+  restart with `autoStart` enabled. The production app/model were left running. Headless Edge
+  verified login failures, rendering at 320/768/1024/1440px, Off, disabled Restart after Off,
+  disconnect and no JavaScript exceptions using synthetic data. Tailscale from another device
+  was not retested for this feature.
 
 - Clients reach the gateway over Tailscale, not a Cloudflare tunnel: free, no domain, nothing public.
 - On the model PC: `tailscale serve --bg --tcp=8089 tcp://127.0.0.1:8089`. Tailscale stores this

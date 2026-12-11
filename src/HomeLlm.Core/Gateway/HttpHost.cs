@@ -32,7 +32,8 @@ static class HttpHost
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
-    public static WebApplication Build(int port, long maxBody, string token, Func<HttpContext, Task> route)
+    public static WebApplication Build(int port, long maxBody, string token, Func<HttpContext, Task> route,
+        Func<HttpContext, string?>? tokenForRequest = null)
     {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory });
         builder.Logging.ClearProviders();
@@ -43,8 +44,7 @@ static class HttpHost
             options.AddServerHeader = false;
         });
         var app = builder.Build();
-        var expected = Encoding.UTF8.GetBytes("Bearer " + token);
-        app.Run(context => HandleAsync(context, expected, route));
+        app.Run(context => HandleAsync(context, tokenForRequest is null ? token : tokenForRequest(context), route));
         return app;
     }
 
@@ -57,6 +57,7 @@ static class HttpHost
         BadHttpRequestException bad => Error(bad.StatusCode, bad.Message),
         BusyException => Error(429, error.Message),
         NotReadyException => Error(503, error.Message),
+        ModelControlConflictException => Error(409, error.Message),
         LlamaException llama => Upstream(llama.Status, llama.Body),
         HttpRequestException => Error(502, "Engine unreachable: " + error.Message),
         JsonException or ArgumentException or InvalidOperationException or InvalidDataException => Error(400, error.Message),
@@ -127,12 +128,12 @@ static class HttpHost
         return context.Response.WriteAsync(JsonSerializer.Serialize(value, value.GetType(), Json));
     }
 
-    static async Task HandleAsync(HttpContext context, byte[] expected, Func<HttpContext, Task> route)
+    static async Task HandleAsync(HttpContext context, string? token, Func<HttpContext, Task> route)
     {
         try
         {
-            var given = Encoding.UTF8.GetBytes(context.Request.Headers.Authorization.ToString());
-            if (!CryptographicOperations.FixedTimeEquals(given, expected))
+            if (token is not null && !CryptographicOperations.FixedTimeEquals(
+                Encoding.UTF8.GetBytes(context.Request.Headers.Authorization.ToString()), Encoding.UTF8.GetBytes("Bearer " + token)))
             {
                 throw new HttpProblem(401, "Missing or wrong bearer token");
             }

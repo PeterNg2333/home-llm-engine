@@ -210,4 +210,88 @@ public sealed class SchedulerTests
         await Assert.ThrowsAsync<NotReadyException>(() => Run(f, Qwen));
         Assert.Empty(f.Engine.Loads);
     }
+
+    [Theory]
+    [InlineData(EngineState.Stopped)]
+    [InlineData(EngineState.Loading)]
+    [InlineData(EngineState.Failed)]
+    [InlineData(EngineState.Restarting)]
+    public async Task RemoteRestartRequiresAnAlreadyReadyModel(EngineState state)
+    {
+        await using var f = new Fixture();
+        f.Engine.State = state;
+        await Assert.ThrowsAsync<ModelControlConflictException>(() => f.Scheduler.PrepareAppRestartAsync());
+        Assert.False(f.Scheduler.Status().ChangingMode);
+        Assert.Empty(f.Engine.Loads);
+    }
+
+    [Fact]
+    public async Task RestartWaitsForActiveWorkAndCapturesTheSameProfileAndMode()
+    {
+        await using var f = new Fixture();
+        var started = Gate(); var release = Gate();
+        var active = f.Scheduler.RunAsync(Qwen, async (_, _, ct) => { started.SetResult(); await release.Task.WaitAsync(ct); return 0; }, default);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        var pending = Run(f, Gemma);
+        var restart = f.Scheduler.PrepareAppRestartAsync();
+        Assert.False(restart.IsCompleted);
+        await Assert.ThrowsAsync<NotReadyException>(() => pending);
+        release.SetResult(); await active;
+        var plan = await restart;
+        Assert.Equal(Qwen, plan.Profile);
+        Assert.True(plan.AutoLoad);
+        Assert.True(f.Scheduler.Status().ChangingMode);
+        await Assert.ThrowsAsync<ModelControlConflictException>(() => f.Scheduler.RemoteStopAsync());
+        await Assert.ThrowsAsync<ModelControlConflictException>(() => f.Scheduler.PrepareAppRestartAsync());
+        await Assert.ThrowsAsync<NotReadyException>(() => Run(f, Gemma));
+        Assert.Empty(f.Engine.Loads);
+        f.Scheduler.CancelAppRestart();
+        Assert.Equal(Qwen, await Run(f, Qwen));
+    }
+
+    [Fact]
+    public async Task OffBeforeRestartCannotBeUndoneByRestartOrStartupResume()
+    {
+        await using var f = new Fixture();
+        await f.Scheduler.RemoteStopAsync();
+        await Assert.ThrowsAsync<ModelControlConflictException>(() => f.Scheduler.PrepareAppRestartAsync());
+        await Assert.ThrowsAsync<ModelControlConflictException>(() => f.Scheduler.ResumeAsync(new RestartPlan(Qwen, true)));
+        Assert.True(f.Scheduler.RemoteOff);
+        Assert.Equal(EngineState.Stopped, f.Engine.State);
+        Assert.Empty(f.Engine.Loads);
+        await f.Scheduler.LoadAsync(Qwen);
+        Assert.False(f.Scheduler.RemoteOff);
+        Assert.Equal(EngineState.Ready, f.Engine.State);
+    }
+
+    [Fact]
+    public async Task AcceptedOffCompletesAfterTheBrowserDisconnects()
+    {
+        await using var f = new Fixture();
+        var started = Gate(); var release = Gate();
+        var active = f.Scheduler.RunAsync(Qwen, async (_, _, ct) => { started.SetResult(); await release.Task.WaitAsync(ct); return 0; }, default);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        using var browser = new CancellationTokenSource();
+        var off = f.Scheduler.RemoteStopAsync(browser.Token);
+        browser.Cancel();
+        release.SetResult();
+        await Task.WhenAll(active, off);
+        Assert.True(f.Scheduler.RemoteOff);
+        Assert.False(f.Scheduler.Status().AutoLoad);
+        Assert.Equal(EngineState.Stopped, f.Engine.State);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AppResumeRestoresOnlyTheCapturedProfileAndMode(bool automatic)
+    {
+        await using var f = new Fixture();
+        f.Engine.Profile = null;
+        f.Engine.State = EngineState.Stopped;
+        await f.Scheduler.ResumeAsync(new RestartPlan(Gemma, automatic));
+        Assert.Equal([Gemma], f.Engine.Loads);
+        Assert.Equal(Gemma, f.Engine.Profile);
+        Assert.Equal(automatic, f.Scheduler.Status().AutoLoad);
+    }
 }

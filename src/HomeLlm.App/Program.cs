@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using HomeLlm.Core.Config;
 using HomeLlm.Core.Gateway;
+using HomeLlm.Core.Engine;
 
 namespace HomeLlm.App;
 
@@ -17,6 +18,9 @@ static class Program
     {
         var restart = args.Contains("--restart");
         var minimized = args.Contains("--minimized");
+        var resumeIndex = Array.IndexOf(args, "--resume-profile");
+        var resume = resumeIndex >= 0 && resumeIndex + 1 < args.Length
+            ? new RestartPlan(args[resumeIndex + 1], args.Contains("--resume-auto")) : null;
 
         using var instance = AcquireInstance(restart, minimized);
         if (instance is null)
@@ -27,14 +31,14 @@ static class Program
         HomeLlmService service;
         try
         {
-            service = HomeLlmService.StartAsync(HomeConfig.Load()).GetAwaiter().GetResult();
+            service = HomeLlmService.StartAsync(HomeConfig.Load(), startSuspended: resume is not null).GetAwaiter().GetResult();
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or InvalidDataException or System.Text.Json.JsonException)
         {
             MessageBox.Show(error.Message, "HomeLlm could not start", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
-        Application.Run(new TrayContext(service, showPanel: !minimized, ShowEventName, ShownEventName));
+        Application.Run(new TrayContext(service, showPanel: !minimized, ShowEventName, ShownEventName, resume));
     }
 
     static Mutex? AcquireInstance(bool restart, bool minimized)

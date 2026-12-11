@@ -78,6 +78,8 @@
         <button data-sub="chat"><svg class="i"><use href="#i-chat"/></svg>Chat</button>
       </div>
       <span class="grow"></span>
+      <span class="remote-only muted" id="remoteStatus" role="status" aria-live="polite">Connect to monitor</span>
+      <button class="btn sm remote-only" id="remoteDisconnect">Disconnect</button>
       <div class="live" id="live" data-tip="Generated tokens per second, now"><svg class="i"><use href="#i-out"/></svg><b id="liveOut">0</b><span>tok/s</span></div>
       <div class="pill" id="statePill"><span class="dot" id="stateDot"></span><span id="stateText">Stopped</span></div>
     </header>
@@ -102,6 +104,7 @@
             <div class="row">
               <button class="btn" id="unloadBtn"><svg class="i"><use href="#i-stop"/></svg>Unload</button>
               <button class="btn primary" id="loadBtn"><svg class="i"><use href="#i-play"/></svg>Load</button>
+              <button class="btn remote-only" id="remoteRestart"><svg class="i"><use href="#i-refresh"/></svg>Restart app</button>
             </div>
           </div>
           <div class="grid g4">
@@ -257,6 +260,11 @@
           <div class="copy-row"><svg class="i muted"><use href="#i-key"/></svg><code id="apiKey">••••••••••••••••••••••••</code><button class="icon" id="revealKey" data-tip="Show"><svg class="i"><use href="#i-eye"/></svg></button><button class="icon" data-copy="apiKey" data-tip="Copy"><svg class="i"><use href="#i-copy"/></svg></button></div>
         </div>
         <div class="card">
+          <div class="card-h"><svg class="i"><use href="#i-monitor"/></svg>Remote monitor<span class="grow"></span><span class="badge">Off / Restart only</span></div>
+          <div class="copy-row"><code id="monitorUrl"></code><button class="icon" data-copy="monitor" data-tip="Copy monitor URL"><svg class="i"><use href="#i-copy"/></svg></button></div>
+          <div class="row"><span class="muted">Separate key. Model On is local only.</span><span class="grow"></span><button class="btn" data-copy="monitorKey">Copy monitor key</button></div>
+        </div>
+        <div class="card">
           <div class="card-h"><svg class="i"><use href="#i-rocket"/></svg>Try it<span class="grow"></span><button class="icon" id="copyCurl" data-tip="Copy"><svg class="i"><use href="#i-copy"/></svg></button></div>
           <pre class="code" id="curl"></pre>
         </div>
@@ -289,6 +297,18 @@
 </div>
 <div class="tip" id="tip"></div>
 <div class="toast" id="toast"></div>
+<div class="remote-only remote-login" id="remoteLogin" hidden>
+  <form class="card stack" id="remoteLoginForm">
+    <div class="brand"><div class="logo"><svg class="i"><use href="#i-leaf"/></svg></div><span>HomeLlm<small>Remote monitor</small></span></div>
+    <div><h2>Connect to your model PC</h2><p class="muted">Monitor activity, turn the model Off or restart an already running app.</p></div>
+    <label for="remoteKey">Monitor key</label>
+    <input id="remoteKey" type="password" required autocomplete="off" spellcheck="false" placeholder="Paste your monitor key">
+    <p class="muted" id="remoteLoginMessage" role="status" aria-live="polite">Copy the monitor key from Connection on the model PC.</p>
+    <button class="btn primary" type="submit">Connect</button>
+    <p class="muted">The key stays in memory until you disconnect or reload this page.</p>
+  </form>
+</div>
+<script src="remote.js"></script>
 <script src="format.js"></script>
 <script src="app.js"></script>
 </body>

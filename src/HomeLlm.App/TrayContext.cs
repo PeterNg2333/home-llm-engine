@@ -17,10 +17,10 @@ sealed class TrayContext : ApplicationContext
     bool refreshing;
     bool exiting;
 
-    public TrayContext(HomeLlmService service, bool showPanel, string showEventName, string shownEventName)
+    public TrayContext(HomeLlmService service, bool showPanel, string showEventName, string shownEventName, RestartPlan? resume = null)
     {
         this.service = service;
-        panel = new PanelForm(service, ExitAsync, RestartApp);
+        panel = new PanelForm(service, ExitAsync, () => RestartApp());
         tray = new NotifyIcon
         {
             Icon = StateIcon.For(EngineState.Stopped),
@@ -40,6 +40,7 @@ sealed class TrayContext : ApplicationContext
         timer.Start();
         var ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         service.ShutdownRequested.Register(() => ui.Post(async _ => await ExitAsync(), null));
+        service.RestartRequested += plan => ui.Post(_ => RestartApp(plan), null);
         showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, showEventName);
         shownEvent = new EventWaitHandle(false, EventResetMode.AutoReset, shownEventName);
         showRegistration = ThreadPool.RegisterWaitForSingleObject(
@@ -48,7 +49,11 @@ sealed class TrayContext : ApplicationContext
             null,
             Timeout.Infinite,
             executeOnlyOnce: false);
-        if (service.Config.App.Engine.AutoStart && !service.Config.App.Engine.AutoLoad)
+        if (resume is not null)
+        {
+            _ = panel.ResumeAsync(resume);
+        }
+        else if (!service.Scheduler.RemoteOff && service.Config.App.Engine.AutoStart && !service.Config.App.Engine.AutoLoad)
         {
             panel.Load(service.Config.App.Engine.DefaultProfile);
         }
@@ -125,13 +130,30 @@ sealed class TrayContext : ApplicationContext
         menu.Items.Add("Exit", null, async (_, _) => await ExitAsync());
     }
 
-    void RestartApp()
+    void RestartApp(RestartPlan? resume = null)
     {
         if (exiting || Environment.ProcessPath is not { Length: > 0 } exe)
         {
             return;
         }
-        Process.Start(new ProcessStartInfo(exe, "--restart") { UseShellExecute = false });
+        try
+        {
+            var start = new ProcessStartInfo(exe) { UseShellExecute = false };
+            start.ArgumentList.Add("--restart");
+            if (resume is not null)
+            {
+                start.ArgumentList.Add("--minimized");
+                start.ArgumentList.Add("--resume-profile");
+                start.ArgumentList.Add(resume.Profile);
+                if (resume.AutoLoad) start.ArgumentList.Add("--resume-auto");
+            }
+            Process.Start(start);
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            service.CancelRestart();
+            MessageBox.Show(error.Message, "HomeLlm could not restart", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     async Task ExitAsync()

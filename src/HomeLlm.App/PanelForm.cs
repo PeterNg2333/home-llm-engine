@@ -90,6 +90,17 @@ sealed class PanelForm : Form
         catch (Exception error) when (IsExpected(error)) { Warn(error.Message); }
     }
 
+    public async Task ResumeAsync(RestartPlan plan)
+    {
+        try
+        {
+            await service.Scheduler.ResumeAsync(plan);
+            await RefreshAsync();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (IsExpected(error)) { Warn(error.Message); }
+    }
+
     public async Task UnloadAsync()
     {
         try
@@ -259,6 +270,8 @@ sealed class PanelForm : Form
                     Clipboard.SetText(message!["what"]!.GetValue<string>() switch
                     {
                         "apiKey" => service.Config.Secret("api_key"),
+                        "monitorKey" => service.Config.Secret("monitor_token"),
+                        "monitor" => HomeLlmService.MonitorUrl(last ?? service.Status()),
                         "tailscale" => last?.Tailscale.Url ?? "",
                         "text" => message["text"]!.GetValue<string>(),
                         _ => last?.GatewayUrl ?? $"http://127.0.0.1:{service.GatewayPort}/v1",
@@ -392,7 +405,7 @@ sealed class PanelForm : Form
     }
 
     static bool IsExpected(Exception error) =>
-        error is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or ExternalException or NotReadyException or BusyException;
+        error is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or ExternalException or NotReadyException or BusyException or ModelControlConflictException;
 
     static void Open(string directory)
     {

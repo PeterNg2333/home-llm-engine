@@ -14,6 +14,8 @@ public interface IModelRuntime
 
 public sealed record ModelQueueStatus(string Profile, int Requests, double OldestWaitSeconds);
 public sealed record SchedulerStatus(bool AutoLoad, bool ChangingMode, string? ActiveProfile, string? NextProfile, IReadOnlyList<ModelQueueStatus> Queue);
+public sealed record RestartPlan(string Profile, bool AutoLoad);
+public sealed class ModelControlConflictException(string message) : Exception(message);
 
 public sealed class ModelScheduler : IAsyncDisposable
 {
@@ -47,9 +49,11 @@ public sealed class ModelScheduler : IAsyncDisposable
     string? nextProfile;
     bool autoLoad;
     bool changingMode;
+    bool remoteOff;
+    bool restarting;
     bool disposed;
 
-    public ModelScheduler(HomeConfig config, IModelRuntime runtime, Func<DateTimeOffset>? clock = null)
+    public ModelScheduler(HomeConfig config, IModelRuntime runtime, Func<DateTimeOffset>? clock = null, bool startSuspended = false)
     {
         this.config = config;
         this.runtime = runtime;
@@ -66,12 +70,15 @@ public sealed class ModelScheduler : IAsyncDisposable
         batch = TimeSpan.FromSeconds(settings.BatchSeconds);
         fairness = TimeSpan.FromSeconds(settings.FairnessSeconds);
         idleGrace = TimeSpan.FromSeconds(settings.SwitchIdleSeconds);
-        autoLoad = config.App.Engine.AutoLoad;
+        remoteOff = File.Exists(RemoteOffPath);
+        autoLoad = config.App.Engine.AutoLoad && !remoteOff && !startSuspended;
         readyAt = idleAt = this.clock();
         worker = Task.Run(WorkAsync);
     }
 
     public event Action<string, JsonObject>? Recorded;
+    string RemoteOffPath => Path.Combine(config.StateDir, "remote_off");
+    public bool RemoteOff { get { lock (gate) return remoteOff; } }
 
     public async Task<T> RunAsync<T>(string? model, Func<string, TimeSpan, CancellationToken, Task<T>> work, CancellationToken ct)
     {
@@ -131,8 +138,11 @@ public sealed class ModelScheduler : IAsyncDisposable
     public Task SetAutoAsync(bool enabled, CancellationToken ct = default) => ChangeAsync(enabled, null, false, ct);
     public Task LoadAsync(string profile, CancellationToken ct = default) => ChangeAsync(false, config.Profile(profile).Reference, false, ct);
     public Task StopAsync(CancellationToken ct = default) => ChangeAsync(false, null, true, ct);
+    public Task RemoteStopAsync(CancellationToken ct = default) => ChangeAsync(false, null, true, ct, remoteStop: true);
+    public Task ResumeAsync(RestartPlan plan, CancellationToken ct = default) =>
+        ChangeAsync(plan.AutoLoad, config.Profile(plan.Profile).Reference, false, ct, resume: true);
 
-    async Task ChangeAsync(bool enabled, string? profile, bool stop, CancellationToken ct)
+    async Task ChangeAsync(bool enabled, string? profile, bool stop, CancellationToken ct, bool remoteStop = false, bool resume = false)
     {
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct, shutdown.Token);
         await controls.WaitAsync(cancel.Token);
@@ -141,15 +151,28 @@ public sealed class ModelScheduler : IAsyncDisposable
             lock (gate)
             {
                 ObjectDisposedException.ThrowIf(disposed, this);
+                if (restarting) throw new ModelControlConflictException("App restart is already in progress");
+                if (resume && remoteOff) throw new ModelControlConflictException("Model was turned Off; turn it On locally first");
                 changingMode = true;
                 RejectPending(_ => true, new NotReadyException("Model mode changed; retry the request"));
             }
-            await execution.WaitAsync(cancel.Token);
+            if (remoteStop)
+            {
+                Directory.CreateDirectory(config.StateDir);
+                File.WriteAllText(RemoteOffPath, "Local On required" + Environment.NewLine);
+                lock (gate) { remoteOff = true; autoLoad = false; }
+            }
+            await execution.WaitAsync(remoteStop ? shutdown.Token : cancel.Token);
             try
             {
                 lock (gate) { autoLoad = enabled; nextProfile = profile; }
-                if (stop) await Task.Run(runtime.StopAsync, cancel.Token);
+                if (stop) await Task.Run(runtime.StopAsync, remoteStop ? shutdown.Token : cancel.Token);
                 if (profile is not null) await Task.Run(() => runtime.EnsureReadyAsync(profile, cancel.Token), cancel.Token);
+                if (enabled || profile is not null)
+                {
+                    if (File.Exists(RemoteOffPath)) File.Delete(RemoteOffPath);
+                    lock (gate) remoteOff = false;
+                }
                 readyAt = idleAt = clock();
                 Recorded?.Invoke("schedulerMode", new JsonObject { ["autoLoad"] = enabled, ["profile"] = runtime.Profile });
             }
@@ -157,10 +180,55 @@ public sealed class ModelScheduler : IAsyncDisposable
         }
         finally
         {
-            lock (gate) { changingMode = false; nextProfile = null; }
+            lock (gate) { changingMode = restarting; nextProfile = null; }
             controls.Release();
             Notify();
         }
+    }
+
+    public async Task<RestartPlan> PrepareAppRestartAsync(CancellationToken ct = default)
+    {
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct, shutdown.Token);
+        await controls.WaitAsync(cancel.Token);
+        try
+        {
+            lock (gate)
+            {
+                ObjectDisposedException.ThrowIf(disposed, this);
+                RequireRunning();
+                changingMode = true;
+                RejectPending(_ => true, new NotReadyException("App is restarting; retry the request"));
+            }
+            await execution.WaitAsync(cancel.Token);
+            try
+            {
+                lock (gate)
+                {
+                    RequireRunning();
+                    restarting = true;
+                    return new RestartPlan(runtime.Profile!, autoLoad);
+                }
+            }
+            finally { execution.Release(); }
+        }
+        finally
+        {
+            lock (gate) changingMode = restarting;
+            controls.Release();
+            Notify();
+        }
+    }
+
+    void RequireRunning()
+    {
+        if (restarting || remoteOff || runtime.State != EngineState.Ready || runtime.Profile is null)
+            throw new ModelControlConflictException("Remote restart requires an already running model; turn it on locally first");
+    }
+
+    public void CancelAppRestart()
+    {
+        lock (gate) { restarting = false; changingMode = false; }
+        Notify();
     }
 
     async Task WorkAsync()

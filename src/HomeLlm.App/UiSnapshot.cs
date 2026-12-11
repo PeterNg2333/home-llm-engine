@@ -64,6 +64,7 @@ static class UiSnapshot
             },
             status.Tailscale,
             gateway = status.GatewayUrl,
+            monitor = HomeLlmService.MonitorUrl(status),
             traffic = new { @in = traffic.In, @out = traffic.Out },
             requests = traffic.Recent.Select(r => new
             {
