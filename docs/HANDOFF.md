@@ -22,7 +22,18 @@ Updated 2026-12-11.
   The retired weights directory is absent; 30,615,031,228 bytes were removed,
   including verification markers. Evidence is the ignored
   `data/uncensored-install-20261211/removal-verification.json`.
-  This removal is a local follow-up checkpoint; no follow-up push was requested.
+  Removal checkpoint `59ba441` is being shipped at the owner's explicit
+  `mc-ship`/`mc-wrapup` request on `chore/model-context-balance`. The deployment
+  target remains this local app; no PR, merge, CI/CD or executable replacement
+  is required. Preserve the original Qwen 96K runtime during ship verification.
+  Removal ship gate passed 135 .NET tests, 8 UI tests, four native JSON checks
+  with zero errors/warnings, Release publish and the credential/whitespace scan.
+  Release provenance trap: .NET embeds the Git revision in ProductVersion, so
+  the removal revision's executable hash differs from the running `9952a9e` build.
+  Application sources are unchanged; a controlled publish using the live build's
+  SourceRevisionId reproduced its exact SHA256. This comparison changed no live
+  executable. Evidence is the ignored `removal-ship-build-verification.json` in
+  the trial evidence directory; temporary publish output was removed.
 
 - Remote monitor ship checkpoint: `/monitor/` uses the exact shared desktop assets in
   `src/HomeLlm.Ui`. Remote credentials allow only status, model Off and whole-app Restart
